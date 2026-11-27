@@ -56,7 +56,7 @@ class AccountLookupCallbackRouteTotalsTest {
     void countsApprovedAndSkipsUnknownPayees() throws Exception {
         Exchange exchange = callback(3, 2, 7);
         assertThat(exchange.getProperty(PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_COUNT)).isEqualTo(3);
-        assertThat(exchange.getProperty(PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT)).isEqualTo(21);
+        assertThat(exchange.getProperty(PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT)).isEqualTo("21");
     }
 
     @Test
@@ -70,7 +70,7 @@ class AccountLookupCallbackRouteTotalsTest {
                     Exchange exchange = callback(approved, 1, 1);
                     Object count = exchange.getProperty(PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_COUNT);
                     Object amount = exchange.getProperty(PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT);
-                    return count.equals(approved) && amount.equals(approved) ? null
+                    return count.equals(approved) && amount.equals(String.valueOf(approved)) ? null
                             : "expected " + approved + ", got count " + count + " amount " + amount;
                 };
                 results.add(pool.submit(task));
@@ -87,14 +87,34 @@ class AccountLookupCallbackRouteTotalsTest {
         }
     }
 
-    /** One callback for a batch of {@code approved + unknown} transactions, each of {@code amount}. */
+    @Test
+    void decimalAmountsAreIncludedInTheApprovedTotal() throws Exception {
+        // PHEE-531: Integer.parseInt dropped "10.50" from the total while still counting the row
+        Exchange exchange = callback(2, 0, "10.50");
+        assertThat(exchange.getProperty(PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_COUNT)).isEqualTo(2);
+        assertThat(exchange.getProperty(PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT)).isEqualTo("21.00");
+    }
+
+    @Test
+    void aRowWithAnInvalidAmountIsFailedNotApproved() throws Exception {
+        Exchange exchange = callback(2, 0, "ten");
+        assertThat(exchange.getProperty(PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_COUNT)).isEqualTo(0);
+        assertThat(exchange.getProperty(PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT)).isEqualTo("0");
+        assertThat(exchange.getProperty("resultTransactionList", List.class)).hasSize(2);
+    }
+
     private Exchange callback(int approved, int unknown, int amount) throws Exception {
+        return callback(approved, unknown, String.valueOf(amount));
+    }
+
+    /** One callback for a batch of {@code approved + unknown} transactions, each of {@code amount}. */
+    private Exchange callback(int approved, int unknown, String amount) throws Exception {
         List<Transaction> transactions = new ArrayList<>();
         List<BeneficiaryDTO> beneficiaries = new ArrayList<>();
         for (int i = 0; i < approved + unknown; i++) {
             Transaction transaction = new Transaction();
             transaction.setPayeeIdentifier("payee-" + i);
-            transaction.setAmount(String.valueOf(amount));
+            transaction.setAmount(amount);
             transactions.add(transaction);
             if (i < approved) {
                 beneficiaries.add(new BeneficiaryDTO("payee-" + i, "00", "account-" + i, "dfsp"));

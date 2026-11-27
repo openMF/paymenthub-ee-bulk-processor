@@ -1,6 +1,7 @@
 package org.mifos.processor.bulk.schema;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import java.math.BigDecimal;
 import java.util.Date;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -26,13 +27,13 @@ public class SubBatchEntity {
     private Long ongoing;
     private Long failed;
     private Long completed;
-    private Long totalAmount;
-    private Long ongoingAmount;
-    private Long failedAmount;
-    private Long completedAmount;
+    private BigDecimal totalAmount;
+    private BigDecimal ongoingAmount;
+    private BigDecimal failedAmount;
+    private BigDecimal completedAmount;
     private Long workflowKey;
     private Long workflowInstanceKey;
-    private Long approvedAmount;
+    private BigDecimal approvedAmount;
     private Long approvedCount;
 
     private Date resultGeneratedAt;
@@ -45,11 +46,11 @@ public class SubBatchEntity {
         setOngoing(0L);
         setFailed(0L);
         setCompleted(0L);
-        setTotalAmount(0L);
-        setOngoingAmount(0L);
-        setFailedAmount(0L);
-        setCompletedAmount(0L);
-        setApprovedAmount(0L);
+        setTotalAmount(BigDecimal.ZERO);
+        setOngoingAmount(BigDecimal.ZERO);
+        setFailedAmount(BigDecimal.ZERO);
+        setCompletedAmount(BigDecimal.ZERO);
+        setApprovedAmount(BigDecimal.ZERO);
         setApprovedCount(0L);
     }
 }

@@ -54,7 +54,9 @@ public class AuthorizationWorker extends BaseWorker {
             logger.debug("Variables: {}", variables.keySet());
 
             String payerIdentifier = (String) variables.get("payerIdentifier");
-            String totalBatchAmount = (String) variables.get("partyLookupSuccessfulTransactionAmount");
+            // a plain decimal string since PHEE-531; older running instances may still hold it as a number
+            Object approvedAmount = variables.get("partyLookupSuccessfulTransactionAmount");
+            String totalBatchAmount = approvedAmount == null ? null : approvedAmount.toString();
             String currency = (String) variables.get("currency");
 
             String batchId = (String) variables.get(BATCH_ID);
