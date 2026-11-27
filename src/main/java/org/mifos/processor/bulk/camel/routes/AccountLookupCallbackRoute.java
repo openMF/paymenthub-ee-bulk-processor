@@ -36,7 +36,8 @@ public class AccountLookupCallbackRoute extends BaseRouteBuilder {
     /**
      * Count and amount of one callback's approved transactions. Returned rather than kept in fields: this route is a
      * singleton, and callbacks for different batches run at the same time. The amount is exact ({@code BigDecimal}); it
-     * is published as a plain decimal string, which is what {@code AuthorizationWorker} reads.
+     * is published as a plain decimal string ({@code totalApprovedAmount}), the amount {@code AuthorizationWorker} asks
+     * the payer's bank to authorize.
      */
     public record ApprovedTotals(int count, BigDecimal amount) {
     }
@@ -97,21 +98,9 @@ public class AccountLookupCallbackRoute extends BaseRouteBuilder {
                     .filter(beneficiary -> transaction.getPayeeIdentifier().equals(beneficiary.getPayeeIdentity())).findFirst();
 
             if (matchingBeneficiary.isPresent()) {
-                BigDecimal transactionAmount;
-                try {
-                    transactionAmount = Amounts.of(transaction);
-                } catch (IllegalArgumentException e) {
-                    // can't be paid: report it as failed, so the approved count and amount describe the same rows
-                    logger.warn("Not approved: {}", e.getMessage());
-                    TransactionResult transactionResult = Utils.mapToResultDTO(transaction);
-                    transactionResult.setErrorCode("400");
-                    transactionResult.setErrorDescription("Invalid amount");
-                    transactionResult.setStatus("Failed");
-                    transactionResultList.add(transactionResult);
-                    continue;
-                }
+                // a non-numeric amount can't get here: direct:get-transaction-array (Amounts.sum) fails the batch first
                 count++;
-                amount = amount.add(transactionAmount);
+                amount = amount.add(Amounts.of(transaction));
                 // Store financialAddress in accountNumber field for reconciliation
                 // DO NOT overwrite payeeIdentifier - keep the MSISDN for party lookup!
                 String financialAddress = matchingBeneficiary.get().getFinancialAddress();

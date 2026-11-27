@@ -5,10 +5,13 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.AUTHORIZATION_ACCEPT
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.AUTHORIZATION_SUCCESSFUL;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.BATCH_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.CLIENT_CORRELATION_ID;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.TOTAL_AMOUNT;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.util.StringUtils;
+import java.math.BigDecimal;
 import java.util.Map;
 import org.mifos.processor.bulk.properties.BatchAuthorizationProperties;
 import org.mifos.processor.bulk.properties.MockPaymentSchemaProperties;
@@ -54,9 +57,7 @@ public class AuthorizationWorker extends BaseWorker {
             logger.debug("Variables: {}", variables.keySet());
 
             String payerIdentifier = (String) variables.get("payerIdentifier");
-            // a plain decimal string since PHEE-531; older running instances may still hold it as a number
-            Object approvedAmount = variables.get("partyLookupSuccessfulTransactionAmount");
-            String totalBatchAmount = approvedAmount == null ? null : approvedAmount.toString();
+            String totalBatchAmount = amountToAuthorize(variables);
             String currency = (String) variables.get("currency");
 
             String batchId = (String) variables.get(BATCH_ID);
@@ -72,6 +73,26 @@ public class AuthorizationWorker extends BaseWorker {
             variables.put(AUTHORIZATION_ACCEPTED, httpStatus.is2xxSuccessful());
             client.newCompleteCommand(job.getKey()).variables(variables).send();
         });
+    }
+
+    /**
+     * The amount the payer's bank is asked to authorize: the approved total from the party lookup
+     * ({@code totalApprovedAmount}), or the batch total ({@code totalAmount}) when no lookup ran. This read
+     * {@code "partyLookupSuccessfulTransactionAmount"}, a name nothing sets, so every batch was authorized for 0.
+     *
+     * @throws IllegalStateException
+     *             naming the variables, if neither is set: the job fails rather than authorizing an unknown amount
+     */
+    static String amountToAuthorize(Map<String, Object> variables) {
+        for (String name : new String[] { PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT, TOTAL_AMOUNT }) {
+            Object value = variables.get(name);
+            if (value != null && !value.toString().isBlank()) {
+                // a plain decimal string since PHEE-531; a number in older process instances
+                return new BigDecimal(value.toString().trim()).toPlainString();
+            }
+        }
+        throw new IllegalStateException("missing Zeebe variable " + PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT + " (or " + TOTAL_AMOUNT
+                + "): no amount to authorize");
     }
 
     private HttpStatus invokeBatchAuthorizationApi(String batchId, AuthorizationRequest requestPayload, String clientCorrelationId)

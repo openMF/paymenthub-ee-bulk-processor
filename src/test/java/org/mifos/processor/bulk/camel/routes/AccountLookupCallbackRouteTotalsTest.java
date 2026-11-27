@@ -95,14 +95,6 @@ class AccountLookupCallbackRouteTotalsTest {
         assertThat(exchange.getProperty(PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT)).isEqualTo("21.00");
     }
 
-    @Test
-    void aRowWithAnInvalidAmountIsFailedNotApproved() throws Exception {
-        Exchange exchange = callback(2, 0, "ten");
-        assertThat(exchange.getProperty(PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_COUNT)).isEqualTo(0);
-        assertThat(exchange.getProperty(PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT)).isEqualTo("0");
-        assertThat(exchange.getProperty("resultTransactionList", List.class)).hasSize(2);
-    }
-
     private Exchange callback(int approved, int unknown, int amount) throws Exception {
         return callback(approved, unknown, String.valueOf(amount));
     }
