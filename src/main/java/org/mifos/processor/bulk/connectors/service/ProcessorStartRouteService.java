@@ -28,11 +28,13 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PROGRAM_NAME;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PURPOSE;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.REQUEST_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.TENANT_ID;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.TOTAL_AMOUNT;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.zeebe.client.api.command.ClientStatusException;
 import java.io.File;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -262,6 +264,11 @@ public class ProcessorStartRouteService {
         variables.put(REGISTERING_INSTITUTE_ID, exchange.getProperty(REGISTERING_INSTITUTE_ID));
         variables.put(IS_FILE_VALID, true);
         variables.put(PAYEE_DFSP_ID, payeeDfspId);
+        // the batch's exact total, so the authorization step has an amount when no party lookup ran (PHEE-531)
+        Object totalAmount = exchange.getProperty(TOTAL_AMOUNT);
+        if (totalAmount != null) {
+            variables.put(TOTAL_AMOUNT, new BigDecimal(totalAmount.toString()).toPlainString());
+        }
         processorStartRoute.setConfigProperties(variables);
 
         // names only: the values include payer and payee identifiers (PHEE-515), and the callback URL may carry
