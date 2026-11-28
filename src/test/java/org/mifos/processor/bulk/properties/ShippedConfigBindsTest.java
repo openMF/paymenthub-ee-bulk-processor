@@ -50,23 +50,36 @@ class ShippedConfigBindsTest {
     }
 
     @Test
-    void theShippedApplicationYamlFillsEveryField() {
-        withShippedYaml().withUserConfiguration(AllRecords.class).run(context -> {
-            assertThat(context).hasNotFailed();
-            OperationsAppProperties operations = context.getBean(OperationsAppProperties.class);
-            assertThat(operations.username()).isEqualTo("mifos");
-            assertThat(operations.password()).isNotEmpty();
-            assertThat(operations.authUrl()).isEqualTo("https://ops-bk.mifos.gazelle.localhost/oauth/token");
-            assertThat(operations.batchSummaryUrl()).isEqualTo("https://ops-bk.mifos.gazelle.localhost/api/v1/batch");
-            assertThat(operations.batchTransactionUrl()).isEqualTo("https://ops-bk.mifos.gazelle.localhost/api/v1/batch/transactions");
-            assertThat(operations.batchAggregateUrl()).isEqualTo("https://ops-bk.mifos.gazelle.localhost/api/v1/batch/");
-            // application.yaml spells these with underscores: identity_account_mapper.account_lookup and so on
-            IdentityAccountMapperProperties mapper = context.getBean(IdentityAccountMapperProperties.class);
-            assertThat(mapper.hostname()).isEqualTo("http://paymenthub-ee-account-mapper:80");
-            assertThat(mapper.accountLookup()).isEqualTo("/beneficiary");
-            assertThat(mapper.accountLookupCallback()).isEqualTo("/accountLookupCallback");
-            assertThat(mapper.batchAccountLookup()).isEqualTo("/accountLookup");
-            assertThat(mapper.batchAccountLookupCallback()).isEqualTo("/batchAccountLookupCallback");
+    void theShippedApplicationYamlFillsEveryFieldButTheCredentials() {
+        // the BFF credentials have no defaults (PHEE-515): a deployment sets them
+        withShippedYaml().withUserConfiguration(AllRecords.class)
+                .withPropertyValues("operations-app.username=ops-user", "operations-app.password=ops-pass").run(context -> {
+                    assertThat(context).hasNotFailed();
+                    OperationsAppProperties operations = context.getBean(OperationsAppProperties.class);
+                    assertThat(operations.username()).isEqualTo("ops-user");
+                    assertThat(operations.clientId()).isEqualTo("client");
+                    assertThat(operations.clientSecret()).isEmpty();
+                    assertThat(operations.authUrl()).isEqualTo("https://ops-bk.mifos.gazelle.localhost/oauth/token");
+                    assertThat(operations.batchSummaryUrl()).isEqualTo("https://ops-bk.mifos.gazelle.localhost/api/v1/batch");
+                    assertThat(operations.batchTransactionUrl())
+                            .isEqualTo("https://ops-bk.mifos.gazelle.localhost/api/v1/batch/transactions");
+                    assertThat(operations.batchAggregateUrl()).isEqualTo("https://ops-bk.mifos.gazelle.localhost/api/v1/batch/");
+                    // application.yaml spells these with underscores: identity_account_mapper.account_lookup and so on
+                    IdentityAccountMapperProperties mapper = context.getBean(IdentityAccountMapperProperties.class);
+                    assertThat(mapper.hostname()).isEqualTo("http://paymenthub-ee-account-mapper:80");
+                    assertThat(mapper.accountLookup()).isEqualTo("/beneficiary");
+                    assertThat(mapper.accountLookupCallback()).isEqualTo("/accountLookupCallback");
+                    assertThat(mapper.batchAccountLookup()).isEqualTo("/accountLookup");
+                    assertThat(mapper.batchAccountLookupCallback()).isEqualTo("/batchAccountLookupCallback");
+                });
+    }
+
+    @Test
+    void theShippedApplicationYamlAloneDoesNotStartWithoutTheBffCredentials() {
+        withShippedYaml().withUserConfiguration(OnlyOperationsApp.class).run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure()).hasStackTraceContaining("Binding validation errors on operations-app")
+                    .hasStackTraceContaining("username").hasStackTraceContaining("password");
         });
     }
 

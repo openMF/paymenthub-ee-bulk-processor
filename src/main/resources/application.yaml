@@ -40,8 +40,10 @@ zeebe:
 
 operations-app:
   contactpoint: "https://ops-bk.mifos.gazelle.localhost"
-  username: "mifos"
-  password: "password"
+  # username / password: the BFF user bulk-processor takes a token as (password grant). No defaults: they were
+  # mifos/password, so a deployment that forgot them used the demo account, and startup now fails without them.
+  # Set OPERATIONS_APP_USERNAME and OPERATIONS_APP_PASSWORD (PHEE-515). The OAuth client is
+  # client-id / client-secret: "client" with an empty secret unless set.
   endpoints:
     auth: "/oauth/token"
     batch-summary: "/api/v1/batch"
@@ -111,7 +113,12 @@ config:
 
 callback:
   max-retry: 3
-  url: "http://httpstat.us/503"
+  # Hosts a batch's X-CallbackURL may point at, comma-separated. Empty allows any host; only http and https
+  # URLs are ever accepted (PHEE-515).
+  allowed-hosts: ""
+  # Refuse callback hosts that are, or resolve to, loopback, link-local (incl. the cloud metadata address),
+  # unspecified or multicast addresses. Private addresses stay allowed: in-cluster callbacks are normal.
+  block-local-addresses: true
 
 pollingApi:
   path : "/batch/Summary/"

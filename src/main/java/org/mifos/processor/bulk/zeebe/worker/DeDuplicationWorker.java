@@ -47,7 +47,8 @@ public class DeDuplicationWorker extends BaseWorker {
             variables.put(DE_DUPLICATION_FAILED, deDuplicationFailed);
             variables.put(DUPLICATE_TRANSACTION_COUNT, duplicateTransactionCount);
 
-            logger.debug("Zeebe variables in dedup: {}", variables);
+            // names only: the values include payer and payee identifiers (PHEE-515)
+            logger.debug("Zeebe variables in dedup: {}", variables.keySet());
             client.newCompleteCommand(job.getKey()).variables(variables).send();
             logger.info("Completed {} worker", Worker.DE_DEPLICATION);
         });

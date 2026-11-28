@@ -59,7 +59,9 @@ public final class TransactionParser {
 
             return transaction;
         } catch (Exception e) {
-            logger.error("Error parsing line to Transaction object: {}", line, e);
+            // not the line: it holds the payer, the payee and the amount; personal data stays out of the log
+            // (PHEE-515)
+            logger.error("Error parsing a {}-character CSV line to a Transaction: {}", line == null ? 0 : line.length(), e.toString());
             return null;
         }
     }

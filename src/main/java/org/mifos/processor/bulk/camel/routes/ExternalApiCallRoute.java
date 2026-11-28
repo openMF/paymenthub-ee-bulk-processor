@@ -19,9 +19,10 @@ public class ExternalApiCallRoute extends RouteBuilder {
                         exchange.setProperty(ENDPOINT, endpoint.substring(1));
                     }
                 }).log(LoggingLevel.DEBUG, "Host: ${exchangeProperty." + HOST + "}")
-                .log(LoggingLevel.DEBUG, "Endpoint: ${exchangeProperty." + ENDPOINT + "}").log(LoggingLevel.DEBUG, "Headers: ${headers}")
-                .log(LoggingLevel.DEBUG, "Request Body: ${body}").toD("${exchangeProperty." + HOST + "}/${exchangeProperty." + ENDPOINT
-                        + "}" + "?bridgeEndpoint=true" + "&throwExceptionOnFailure=false")
+                .log(LoggingLevel.DEBUG, "Endpoint: ${exchangeProperty." + ENDPOINT + "}")
+                // no headers or body: they carry the token and the transaction (PHEE-515)
+                .toD("${exchangeProperty." + HOST + "}/${exchangeProperty." + ENDPOINT + "}" + "?bridgeEndpoint=true"
+                        + "&throwExceptionOnFailure=false")
                 .log(LoggingLevel.DEBUG, "Response body: ${body}");
     }
 }
