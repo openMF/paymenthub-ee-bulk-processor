@@ -25,6 +25,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -74,6 +75,12 @@ public class SplittingRoute extends BaseRouteBuilder {
             }
             List<Transaction> transactionList = exchange.getProperty(TRANSACTION_LIST, List.class);
             List<String> subBatchFile = new ArrayList<>();
+            long withoutPayeeDfsp = transactionList.stream().filter(transaction -> transaction.getPayeeDfspId() == null).count();
+            if (isPartyLookupEnabled && Boolean.TRUE.equals(exchange.getProperty("batchAccountLookup")) && withoutPayeeDfsp > 0) {
+                // a payee registered without a banking institution code: splitting by payee DFSP was an NPE (PHEE-507)
+                throw new IllegalStateException(withoutPayeeDfsp + " row(s) of " + filepath
+                        + " have no payee DFSP: register their payees with a banking institution code");
+            }
             Set<String> distinctPayeeIds = transactionList.stream().map(Transaction::getPayeeDfspId).collect(Collectors.toSet());
             logger.info("Payee id {}", distinctPayeeIds);
             logger.info("Number of payeeId {}", distinctPayeeIds.size());
@@ -132,7 +139,10 @@ public class SplittingRoute extends BaseRouteBuilder {
                     List<Transaction> subBatchTransactions = new ArrayList<>();
                     for (int j = i; j < Math.min(i + subBatchSize, lines.size()); j++) {
                         Transaction transaction = TransactionParser.parseLineToTransaction(lines.get(j));
-                        assert transaction != null;
+                        if (transaction == null) {
+                            // assert is off in production, so this was an NPE on the next line (PHEE-507)
+                            throw new IllegalArgumentException("Row " + (j + 2) + " of " + filepath + " can't be read");
+                        }
                         transaction.setBatchId(subBatchId); // Set the subBatchId for the transaction
                         subBatchTransactions.add(transaction);
                     }
@@ -142,7 +152,8 @@ public class SplittingRoute extends BaseRouteBuilder {
                     try (SequenceWriter writer = csvMapper.writer(csvSchema).writeValues(file)) {
                         writer.writeAll(subBatchTransactions);
                     } catch (IOException e) {
-                        logger.error("Failed to write sub-batch file: " + filename, e);
+                        // it was logged and the file name used anyway, so a missing sub-batch was uploaded (PHEE-507)
+                        throw new UncheckedIOException("Could not write sub-batch file " + filename, e);
                     }
                     logger.info("Created sub-batch with file name {}", filename);
                     subBatchFile.add(filename); // Ensure this list is declared and accessible

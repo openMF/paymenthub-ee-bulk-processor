@@ -50,7 +50,8 @@ public class OperationsAuthRoute extends BaseRouteBuilder {
                 .setHeader("Authorization",
                         constant(basicClientAuthorization(operationsAppProperties.clientId(), operationsAppProperties.clientSecret())))
                 .setHeader(HEADER_PLATFORM_TENANT_ID, simple("${exchangeProperty." + TENANT_ID + "}"))
-                .toD(operationsAppProperties.authUrl() + "?bridgeEndpoint=true")
+                // the non-200 branch below only runs if a non-2xx doesn't throw (PHEE-507)
+                .toD(operationsAppProperties.authUrl() + "?bridgeEndpoint=true&throwExceptionOnFailure=false")
                 // the body is the token: log the outcome only
                 .log(LoggingLevel.INFO, "Access token request answered ${header.CamelHttpResponseCode}");
 

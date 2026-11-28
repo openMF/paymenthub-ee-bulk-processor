@@ -65,7 +65,7 @@ public class FileProcessingRouteService {
 
         Boolean overrideHeader = exchange.getProperty(OVERRIDE_HEADER, Boolean.class);
 
-        CsvWriter.writeToCsv(transactionList, TransactionResult.class, csvMapper, overrideHeader, filepath);
+        CsvWriter.writeToCsv(transactionList, TransactionResult.class, csvMapper, !Boolean.FALSE.equals(overrideHeader), filepath);
     }
 
     @SuppressWarnings("unchecked")
@@ -78,22 +78,24 @@ public class FileProcessingRouteService {
                 transactionList != null ? transactionList.size() : 0);
 
         // getting header
+        // unset was an NPE: the header row is written unless a caller turns it off (PHEE-507)
         Boolean overrideHeader = exchange.getProperty(OVERRIDE_HEADER, Boolean.class);
         CsvSchema csvSchema = csvMapper.schemaFor(Transaction.class);
-        if (overrideHeader) {
+        if (!Boolean.FALSE.equals(overrideHeader)) {
             csvSchema = csvSchema.withHeader();
         } else {
             csvSchema = csvSchema.withoutHeader();
         }
 
         File file = new File(filepath);
-        SequenceWriter writer = csvMapper.writerWithSchemaFor(Transaction.class).with(csvSchema).writeValues(file);
-        if (transactionList != null) {
-            for (Transaction transaction : transactionList) {
-                writer.write(transaction);
+        // closed on a failed write too
+        try (SequenceWriter writer = csvMapper.writerWithSchemaFor(Transaction.class).with(csvSchema).writeValues(file)) {
+            if (transactionList != null) {
+                for (Transaction transaction : transactionList) {
+                    writer.write(transaction);
+                }
             }
         }
-        writer.close();
         log.info("updateFile() - wrote {} transactions to {}", transactionList != null ? transactionList.size() : 0, filepath);
     }
 }

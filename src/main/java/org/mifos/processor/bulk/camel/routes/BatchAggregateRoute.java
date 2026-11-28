@@ -12,7 +12,6 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.TENANT_ID;
 import org.apache.camel.Exchange;
 import org.apache.camel.LoggingLevel;
 import org.apache.camel.ProducerTemplate;
-import org.apache.camel.model.dataformat.JsonLibrary;
 import org.mifos.processor.bulk.schema.BatchDTO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,36 +38,60 @@ public class BatchAggregateRoute extends BaseRouteBuilder {
                 .log("Starting route " + RouteId.BATCH_AGGREGATE.name()).to("direct:get-access-token").choice()
                 .when(exchange -> exchange.getProperty(OPS_APP_ACCESS_TOKEN, String.class) != null)
                 .log(LoggingLevel.INFO, "Got access token, moving on to API call").to("direct:batch-aggregate-api-call")
-                .to("direct:batch-aggregate-response-handler").otherwise().log(LoggingLevel.INFO, "Authentication failed.").endChoice();
+                .to("direct:batch-aggregate-response-handler").otherwise().log(LoggingLevel.ERROR, "Authentication failed.")
+                .process(exchange -> failed(exchange, exchange.getIn().getHeader(Exchange.HTTP_RESPONSE_CODE),
+                        "Could not get an access token"))
+                .endChoice();
 
         getBaseExternalApiRequestRouteDefinition("batch-aggregate-api-call", HttpRequestMethod.GET)
                 // .setHeader(Exchange.REST_HTTP_QUERY, simple("batchId=${exchangeProperty." + BATCH_ID + "}"))
                 .setHeader("Authorization", simple("Bearer ${exchangeProperty." + OPS_APP_ACCESS_TOKEN + "}"))
                 // the headers carry the bearer token: they're not logged (PHEE-515)
                 .setHeader(HEADER_PLATFORM_TENANT_ID, simple("${exchangeProperty." + TENANT_ID + "}"))
-                .toD(operationsAppProperties.batchAggregateUrl() + "${exchangeProperty." + BATCH_ID + "}?bridgeEndpoint=true")
+                .toD(operationsAppProperties.batchAggregateUrl() + "${exchangeProperty." + BATCH_ID
+                        + "}?bridgeEndpoint=true&throwExceptionOnFailure=false")
                 .log(LoggingLevel.INFO, "Actual dynamic endpoint called: ${header.CamelToEndpoint}")
                 .log(LoggingLevel.INFO, "Batch aggregate API response: \n\n ${body}")
                 .log(LoggingLevel.INFO, "Aggregate Response body: ${body}");
 
+        // camel-http threw on a non-2xx, so the "unsuccessful" branch never ran: a BFF 401 or 500 became an NPE in
+        // AggregateWorker and an incident. Every answer is handled here now (PHEE-507).
         from("direct:batch-aggregate-response-handler").id("direct:batch-aggregate-response-handler")
-                .log("Starting route direct:batch-aggregate-response-handler")
-                // .setBody(exchange -> exchange.getIn().getBody(String.class))
-                .choice().when(header("CamelHttpResponseCode").isEqualTo("200")).log(LoggingLevel.INFO, "Batch summary request successful")
-                .log("Response body: ${body}").unmarshal().json(JsonLibrary.Jackson, BatchDTO.class).process(exchange -> {
-                    BatchDTO batchAggregateResponse = exchange.getIn().getBody(BatchDTO.class);
-                    int percentage = (int) (((double) batchAggregateResponse.getSuccessful() / batchAggregateResponse.getTotal()) * 100);
+                .log("Starting route direct:batch-aggregate-response-handler").process(exchange -> handle(exchange,
+                        exchange.getIn().getHeader(Exchange.HTTP_RESPONSE_CODE, Integer.class), exchange.getIn().getBody(String.class)));
+    }
 
-                    if (percentage >= completionThreshold) {
-                        logger.info("Batch success threshold reached. Expected rate: {}, Actual Rate: {}", completionThreshold, percentage);
-                    }
+    /**
+     * 200: the completion rate from the summary. 404: the batch isn't in the operations database yet, so the rate is 0
+     * and the aggregate is retried. Anything else, or a summary without a total, fails the batch status with the code.
+     */
+    void handle(Exchange exchange, Integer status, String body) throws com.fasterxml.jackson.core.JsonProcessingException {
+        if (status != null && status == 200) {
+            BatchDTO summary = objectMapper.readValue(body, BatchDTO.class);
+            Long total = summary.getTotal();
+            Long successful = summary.getSuccessful();
+            if (total == null || successful == null) {
+                failed(exchange, status, "The batch summary has no total or successful count");
+                return;
+            }
+            int percentage = total == 0 ? 0 : (int) ((double) successful / total * 100);
+            if (percentage >= completionThreshold) {
+                logger.info("Batch success threshold reached. Expected rate: {}, Actual Rate: {}", completionThreshold, percentage);
+            }
+            exchange.setProperty(COMPLETION_RATE, percentage);
+        } else if (status != null && status == 404) {
+            logger.info("Batch {} has no summary yet", exchange.getProperty(BATCH_ID));
+            exchange.setProperty(COMPLETION_RATE, 0);
+        } else {
+            logger.error("Batch aggregate request answered {}", status);
+            failed(exchange, status, body);
+        }
+    }
 
-                    exchange.setProperty(COMPLETION_RATE, percentage);
-                }).otherwise().log(LoggingLevel.ERROR, "Batch aggregate request unsuccessful").process(exchange -> {
-                    exchange.setProperty(BATCH_STATUS_FAILED, true);
-                    exchange.setProperty(ERROR_DESCRIPTION, exchange.getIn().getBody(String.class));
-                    exchange.setProperty(ERROR_CODE, exchange.getIn().getHeader(Exchange.HTTP_RESPONSE_CODE));
-                });
+    private static void failed(Exchange exchange, Object status, String description) {
+        exchange.setProperty(BATCH_STATUS_FAILED, true);
+        exchange.setProperty(ERROR_CODE, status == null ? null : status.toString());
+        exchange.setProperty(ERROR_DESCRIPTION, description);
     }
 
 }

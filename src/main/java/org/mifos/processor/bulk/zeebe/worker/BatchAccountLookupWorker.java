@@ -65,9 +65,12 @@ public class BatchAccountLookupWorker extends BaseWorker {
                 logger.info("Callback URL: {}",
                         identityAccountMapperProperties.hostname() + identityAccountMapperProperties.batchAccountLookupCallback());
                 sendToCamelRoute(RouteId.ACCOUNT_LOOKUP, exchange);
+                // the BPMN's gateway after this task reads it: true goes straight to "Party Lookup Failed" instead of
+                // waiting for a callback that won't come (PHEE-511)
                 if (routeFailed(exchange, null)) {
                     variables.put(PARTY_LOOKUP_FAILED, true);
                 } else {
+                    variables.put(PARTY_LOOKUP_FAILED, false);
                     logger.info("ACCOUNT_LOOKUP route call completed successfully");
                 }
             } catch (Exception e) {
