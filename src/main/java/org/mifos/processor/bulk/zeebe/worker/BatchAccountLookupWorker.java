@@ -5,6 +5,8 @@ import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_REGIS
 import static org.mifos.processor.bulk.camel.config.CamelProperties.REGISTERING_INSTITUTE_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.SERVER_FILE_NAME;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.CALLBACK;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.ERROR_CODE;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.ERROR_DESCRIPTION;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.FILE_NAME;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PARTY_LOOKUP_FAILED;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.REQUEST_ID;
@@ -65,20 +67,32 @@ public class BatchAccountLookupWorker extends BaseWorker {
                 logger.info("Callback URL: {}",
                         identityAccountMapperProperties.hostname() + identityAccountMapperProperties.batchAccountLookupCallback());
                 sendToCamelRoute(RouteId.ACCOUNT_LOOKUP, exchange);
-                // the BPMN's gateway after this task reads it: true goes straight to "Party Lookup Failed" instead of
-                // waiting for a callback that won't come (PHEE-511)
-                if (routeFailed(exchange, null)) {
-                    variables.put(PARTY_LOOKUP_FAILED, true);
-                } else {
-                    variables.put(PARTY_LOOKUP_FAILED, false);
-                    logger.info("ACCOUNT_LOOKUP route call completed successfully");
+                if (exchange.getException() != null) {
+                    logger.error("Batch account lookup route failed: {}", exchange.getException().getClass().getName(),
+                            exchange.getException());
                 }
+                recordOutcome(variables, exchange.getException());
             } catch (Exception e) {
-                logger.error("=== ACCOUNT LOOKUP FAILED ===");
-                logger.error("Exception calling ACCOUNT_LOOKUP route: " + e.getMessage(), e);
-                variables.put(PARTY_LOOKUP_FAILED, true);
+                logger.error("Exception calling ACCOUNT_LOOKUP route: {}", e.getClass().getName(), e);
+                recordOutcome(variables, e);
             }
             client.newCompleteCommand(job.getKey()).variables(variables).send();
         }));
+    }
+
+    /**
+     * The BPMN's gateway after this task reads partyLookupFailed: true goes straight to "Party Lookup Failed" instead
+     * of waiting for a callback that won't come, so it's set either way (PHEE-511). A failure also says why, in
+     * errorCode and errorDescription, which Operate shows.
+     */
+    static void recordOutcome(Map<String, Object> variables, Exception failure) {
+        if (failure == null) {
+            variables.put(PARTY_LOOKUP_FAILED, false);
+            return;
+        }
+        variables.put(PARTY_LOOKUP_FAILED, true);
+        variables.put(ERROR_CODE, "BATCH_ACCOUNT_LOOKUP_FAILED");
+        variables.put(ERROR_DESCRIPTION, "The batch account lookup could not be started: " + failure.getClass().getSimpleName()
+                + (failure.getMessage() == null ? "" : ": " + failure.getMessage()));
     }
 }

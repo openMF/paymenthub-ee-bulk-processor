@@ -75,7 +75,7 @@ public class SplittingRoute extends BaseRouteBuilder {
             }
             List<Transaction> transactionList = exchange.getProperty(TRANSACTION_LIST, List.class);
             List<String> subBatchFile = new ArrayList<>();
-            long withoutPayeeDfsp = transactionList.stream().filter(transaction -> transaction.getPayeeDfspId() == null).count();
+            long withoutPayeeDfsp = rowsWithoutPayeeDfsp(transactionList);
             if (isPartyLookupEnabled && Boolean.TRUE.equals(exchange.getProperty("batchAccountLookup")) && withoutPayeeDfsp > 0) {
                 // a payee registered without a banking institution code: splitting by payee DFSP was an NPE (PHEE-507)
                 throw new IllegalStateException(withoutPayeeDfsp + " row(s) of " + filepath
@@ -240,5 +240,11 @@ public class SplittingRoute extends BaseRouteBuilder {
             totalAmount += Long.parseLong(transaction.getAmount());
         }
         return totalAmount;
+    }
+
+    /** Rows with no payee DFSP. Read back from the CSV, a missing DFSP is "" rather than null. */
+    static long rowsWithoutPayeeDfsp(List<Transaction> transactions) {
+        return transactions.stream().filter(transaction -> transaction.getPayeeDfspId() == null || transaction.getPayeeDfspId().isBlank())
+                .count();
     }
 }
