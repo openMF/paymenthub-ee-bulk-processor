@@ -55,4 +55,20 @@ class BatchStatusWorkerTest {
                 .assertThatThrownBy(() -> worker.batchSummary(restTemplate, "http://bff/api/v1/batch", "b-1", "greenbank", "token-1"))
                 .hasMessageContaining("application/xml").hasMessageContaining("batchId=b-1");
     }
+
+    @Test
+    void aBatchTheBffDoesNotHaveYetIsNullNotAFailure() throws Exception {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer bff = MockRestServiceServer.bindTo(restTemplate).build();
+        bff.expect(requestTo("http://bff/api/v1/batch?batchId=b-1"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.NOT_FOUND));
+        BatchStatusWorker worker = new BatchStatusWorker();
+        worker.objectMapper = new ObjectMapper();
+
+        BatchDTO summary = worker.batchSummary(restTemplate, "http://bff/api/v1/batch", "b-1", "greenbank", "token-1");
+
+        assertThat(summary).isNull();
+        assertThat(BatchStatusWorker.successPercentage(summary)).isZero();
+    }
 }
