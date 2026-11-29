@@ -234,9 +234,14 @@ public class SplittingRoute extends BaseRouteBuilder {
      * position: once a step had rewritten the file (ordering does, and it's on by default), the values were quoted and
      * the columns in another order, so each request_id kept its quotes (and channel got them as X-CorrelationID), a
      * note with a comma was cut, and program short code, cycle and payee DFSP were read from the wrong columns
-     * (PHEE-507).
+     * (PHEE-507). It sets each row's batch ID to its sub-batch's, as the payee-DFSP path does; the route then
+     * writes them back to the parent file too.
      */
     static List<List<Transaction>> subBatches(List<Transaction> transactions, int size) {
+        if (size < 1) {
+            // 0 looped until the heap ran out; a negative size threw IndexOutOfBounds
+            throw new IllegalArgumentException("config.splitting.sub-batch-size must be 1 or more, not " + size);
+        }
         List<List<Transaction>> subBatches = new ArrayList<>();
         for (int i = 0; i < transactions.size(); i += size) {
             String subBatchId = UUID.randomUUID().toString();

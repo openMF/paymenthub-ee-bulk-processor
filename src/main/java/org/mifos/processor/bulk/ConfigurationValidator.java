@@ -30,6 +30,9 @@ public class ConfigurationValidator {
     @Value("${config.formatting.standard}")
     private String standard;
 
+    @Value("${config.splitting.sub-batch-size}")
+    private int subBatchSize;
+
     @Autowired
     private WorkerConfig workerConfig;
 
@@ -44,6 +47,10 @@ public class ConfigurationValidator {
         }
         if (workerConfig.isFormattingWorkerEnabled) {
             validateFormattingStandard();
+        }
+        if (workerConfig.isSplittingWorkerEnabled && subBatchSize < 1) {
+            // 0 made splitting loop until the heap ran out on the first batch (PHEE-507 review)
+            throw new ConfigurationValidationException("config.splitting.sub-batch-size must be 1 or more, not " + subBatchSize);
         }
     }
 

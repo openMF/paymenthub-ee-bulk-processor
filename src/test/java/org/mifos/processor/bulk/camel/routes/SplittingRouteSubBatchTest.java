@@ -1,6 +1,7 @@
 package org.mifos.processor.bulk.camel.routes;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.MappingIterator;
 import com.fasterxml.jackson.databind.SequenceWriter;
@@ -69,5 +70,11 @@ class SplittingRouteSubBatchTest {
         assertThat(first.getProgramShortCode()).isEqualTo("SP001");
         assertThat(first.getCycle()).isEqualTo("2026-11");
         assertThat(first.getPayeeDfspId()).isEqualTo("bluebank");
+    }
+
+    @Test
+    void aSubBatchSizeBelowOneIsRejected() {
+        assertThatThrownBy(() -> SplittingRoute.subBatches(List.of(row(1)), 0)).hasMessageContaining("sub-batch-size");
+        assertThatThrownBy(() -> SplittingRoute.subBatches(List.of(row(1)), -2)).hasMessageContaining("sub-batch-size");
     }
 }
