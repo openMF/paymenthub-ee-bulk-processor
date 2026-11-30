@@ -25,6 +25,7 @@ class RejectedPayeesTest {
         t.setRequestId(requestId);
         t.setPayeeIdentifier(payee);
         t.setAmount("10");
+        t.setCurrency("USD");
         return t;
     }
 
@@ -46,10 +47,12 @@ class RejectedPayeesTest {
                 List.of(registered("0423810478")), results, kept, rejected);
 
         assertThat(kept).extracting(Transaction::getRequestId).containsExactly("r1");
-        assertThat(rejected).containsExactly(new RejectedPayee("r2", "0423999999", "RJCT", "AC03", RejectedPayee.NOT_REGISTERED));
+        assertThat(rejected)
+                .containsExactly(new RejectedPayee("r2", "0423999999", "RJCT", "AC03", RejectedPayee.NOT_REGISTERED, "10", "USD"));
     }
 
-    private static final RejectedPayee ONE = new RejectedPayee("r2", "0423999999", "RJCT", "AC03", RejectedPayee.NOT_REGISTERED);
+    private static final RejectedPayee ONE = new RejectedPayee("r2", "0423999999", "RJCT", "AC03", RejectedPayee.NOT_REGISTERED, "10",
+            "USD");
 
     @Test
     void whatZeebesMapperWritesReadsBackAsRejectedPayees() {
@@ -68,7 +71,7 @@ class RejectedPayeesTest {
         assertThat(new ObjectMapper().readTree(body).get("message").asText()).isEqualTo("done");
         // a field added later doesn't break an older reader
         Object withExtra = List.of(Map.of("instructionID", "r2", "payeeFunctionalID", "0423999999", "status", "RJCT", "reasonCode", "AC03",
-                "failureReason", RejectedPayee.NOT_REGISTERED, "newField", "x"));
+                "failureReason", RejectedPayee.NOT_REGISTERED, "amount", "10", "currency", "USD", "newField", "x"));
         assertThat(SendCallbackRoute.rejectedPayees(withExtra, new ObjectMapper())).containsExactly(ONE);
     }
 

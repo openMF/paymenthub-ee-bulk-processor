@@ -18,13 +18,19 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  *            the row's request ID
  * @param payeeFunctionalID
  *            the payee's identifier in the batch file
+ * @param amount
+ *            the row's amount, so the batch's figures can count the payee as failed (not in the spec's shape)
+ * @param currency
+ *            the row's currency
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record RejectedPayee(String instructionID, String payeeFunctionalID, String status, String reasonCode, String failureReason) {
+public record RejectedPayee(String instructionID, String payeeFunctionalID, String status, String reasonCode, String failureReason,
+        String amount, String currency) {
 
     public static final String NOT_REGISTERED = "The payee is not registered in the account mapper";
 
     public static RejectedPayee notRegistered(Transaction transaction) {
-        return new RejectedPayee(transaction.getRequestId(), transaction.getPayeeIdentifier(), "RJCT", "AC03", NOT_REGISTERED);
+        return new RejectedPayee(transaction.getRequestId(), transaction.getPayeeIdentifier(), "RJCT", "AC03", NOT_REGISTERED,
+                transaction.getAmount(), transaction.getCurrency());
     }
 }
