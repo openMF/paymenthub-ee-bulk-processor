@@ -127,4 +127,29 @@ class BatchFlowPropertiesBindingTest {
         assertThat(zeebe.broker().contactpoint()).isEqualTo("paymenthub-infra-zeebe-gateway:26500");
         assertThat(zeebe.client().evenlyAllocatedMaxJobs()).isEqualTo(1000);
     }
+
+    @Test
+    void theShippedRemainingSettingsBind() throws Exception {
+        StandardEnvironment environment = environmentWith(Map.of("BULK_PROCESSOR_HOSTNAME", "http://paymenthub-ee-bulk-processor:8443"));
+        new org.springframework.boot.env.YamlPropertySourceLoader()
+                .load("shipped", new org.springframework.core.io.ClassPathResource("application.yaml"))
+                .forEach(environment.getPropertySources()::addLast);
+        Binder binder = Binder.get(environment);
+
+        assertThat(binder.bind("bpmn.flows", BpmnFlowsProperties.class).get().bulkProcessor())
+                .isEqualTo("bulk_processor_account_lookup-DFSPID.bpmn");
+        assertThat(binder.bind("pubsub", PubSubProperties.class).get().room().roomClass()).isEqualTo("GOV");
+        assertThat(binder.bind("security-server", SecurityServerProperties.class).get().endpoints().subs()).isEqualTo("/room/subs");
+        assertThat(binder.bind("kafka.topic.gsma", KafkaTopicProperties.class).get().payeeFsp()).isEqualTo("bluebank");
+        assertThat(binder.bind("mock-payment-schema", MockPaymentSchemaProperties.class).get().endpoints().authorization())
+                .isEqualTo("/batches/");
+        assertThat(binder.bind("camel", CamelServerProperties.class).get().disableSsl()).isFalse();
+        assertThat(binder.bind("gov-stack-client", GovStackClientProperties.class).get().headerValue()).isEqualTo("PAYMENT-BB");
+        assertThat(binder.bind("channel", ChannelProperties.class).get().hostname())
+                .isEqualTo("https://paymenthub-ee-connector-channel:8443");
+        assertThat(binder.bind("bulk-processor", BulkProcessorProperties.class).get().hostname())
+                .isEqualTo("http://paymenthub-ee-bulk-processor:8443");
+        assertThat(binder.bind("batch-authorization", BatchAuthorizationProperties.class).get().callbackUrl()).startsWith("https://");
+        assertThat(binder.bindOrCreate("cloud.azure.blob", AzureProperties.class).connectionString()).isEmpty();
+    }
 }

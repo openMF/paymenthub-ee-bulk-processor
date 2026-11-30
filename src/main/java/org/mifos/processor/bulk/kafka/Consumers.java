@@ -26,10 +26,11 @@ import org.mifos.connector.common.mojaloop.dto.Party;
 import org.mifos.connector.common.mojaloop.dto.PartyIdInfo;
 import org.mifos.connector.common.mojaloop.dto.TransactionType;
 import org.mifos.connector.common.mojaloop.type.IdentifierType;
+import org.mifos.processor.bulk.properties.BpmnFlowsProperties;
+import org.mifos.processor.bulk.properties.KafkaTopicProperties;
 import org.mifos.processor.bulk.schema.TransactionOlder;
 import org.mifos.processor.bulk.zeebe.ZeebeProcessStarter;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 
@@ -37,13 +38,10 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class Consumers {
 
-    @Value("${bpmn.flows.international-remittance-payer}")
     private String internationalRemittancePayer;
 
-    @Value("${kafka.topic.gsma.payer-tenant}")
     private String gsmaPayerTenant;
 
-    @Value("${kafka.topic.gsma.payee-fsp}")
     private String gsmaPayeeFsp;
 
     @Autowired
@@ -118,5 +116,24 @@ public class Consumers {
     @KafkaListener(topics = "${kafka.topic.slcb.name}", groupId = "group_id")
     public void listenTopicSlcb(String message) {
         log.debug("Received Message in topic SLCB and group group_id:{} ", message);
+    }
+
+    /**
+     * From {@link BpmnFlowsProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useBpmnFlowsPropertiesForConsumers(BpmnFlowsProperties bpmn) {
+        this.internationalRemittancePayer = bpmn.internationalRemittancePayer();
+    }
+
+    /**
+     * From {@link KafkaTopicProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useKafkaTopicPropertiesForConsumers(KafkaTopicProperties kafkaTopic) {
+        this.gsmaPayerTenant = kafkaTopic.payerTenant();
+        this.gsmaPayeeFsp = kafkaTopic.payeeFsp();
     }
 }

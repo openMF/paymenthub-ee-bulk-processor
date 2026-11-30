@@ -20,9 +20,9 @@ import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
 import org.apache.camel.support.DefaultExchange;
 import org.mifos.processor.bulk.camel.routes.RouteId;
+import org.mifos.processor.bulk.properties.BulkProcessorProperties;
 import org.mifos.processor.bulk.properties.IdentityAccountMapperProperties;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -39,7 +39,6 @@ public class BatchAccountLookupWorker extends BaseWorker {
     private ObjectMapper objectMapper;
     @Autowired
     private IdentityAccountMapperProperties identityAccountMapperProperties;
-    @Value("${bulk-processor.hostname}")
     private String bulkURL;
 
     @Override
@@ -94,5 +93,14 @@ public class BatchAccountLookupWorker extends BaseWorker {
         variables.put(ERROR_CODE, "BATCH_ACCOUNT_LOOKUP_FAILED");
         variables.put(ERROR_DESCRIPTION, "The batch account lookup could not be started: " + failure.getClass().getSimpleName()
                 + (failure.getMessage() == null ? "" : ": " + failure.getMessage()));
+    }
+
+    /**
+     * From {@link BulkProcessorProperties} (PHEE-547: these were {@code @Value} fields). Named after the class,
+     * so a subclass's can't override it.
+     */
+    @Autowired
+    void useBulkProcessorPropertiesForBatchAccountLookupWorker(BulkProcessorProperties bulkProcessor) {
+        this.bulkURL = bulkProcessor.hostname();
     }
 }

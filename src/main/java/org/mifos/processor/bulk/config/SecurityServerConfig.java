@@ -1,25 +1,21 @@
 package org.mifos.processor.bulk.config;
 
 import jakarta.annotation.PostConstruct;
-import org.springframework.beans.factory.annotation.Value;
+import org.mifos.processor.bulk.properties.SecurityServerProperties;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class SecurityServerConfig {
 
-    @Value("${security-server.host}")
     public String host;
 
-    @Value("${security-server.baseuri}")
     public String baseUri;
 
-    @Value("${security-server.country}")
     public String country;
 
-    @Value("${security-server.organisation}")
     public String organisation;
 
-    @Value("${security-server.endpoints.subs}")
     public String subscribingEndpoint;
 
     public String subscribingUrl;
@@ -28,5 +24,18 @@ public class SecurityServerConfig {
     public void setup() {
         subscribingUrl = host + baseUri + subscribingEndpoint;
         subscribingUrl = subscribingUrl.replace("{country}", country).replace("{orgs}", organisation);
+    }
+
+    /**
+     * From {@link SecurityServerProperties} (PHEE-547: these were {@code @Value} fields). Named after the class,
+     * so a subclass's can't override it.
+     */
+    @Autowired
+    void useSecurityServerPropertiesForSecurityServerConfig(SecurityServerProperties securityServer) {
+        this.host = securityServer.host();
+        this.baseUri = securityServer.baseuri();
+        this.country = securityServer.country();
+        this.organisation = securityServer.organisation();
+        this.subscribingEndpoint = securityServer.endpoints().subs();
     }
 }
