@@ -11,6 +11,7 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.ERROR_CODE;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.ERROR_DESCRIPTION;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.MAX_CALLBACK_RETRY;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PHASES;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.REJECTED_PAYEES;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.InetAddress;
@@ -22,6 +23,7 @@ import org.apache.camel.Exchange;
 import org.apache.camel.LoggingLevel;
 import org.mifos.processor.bulk.properties.CallbackProperties;
 import org.mifos.processor.bulk.schema.BatchCallbackDTO;
+import org.mifos.processor.bulk.schema.RejectedPayee;
 import org.mifos.processor.bulk.utility.CallbackUrls;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -113,6 +115,14 @@ public class SendCallbackRoute extends BaseRouteBuilder {
      * Checks the callback URL and sets the request: the URI and scheme when it can be used, {@link #CALLBACK_REJECTED}
      * with the reason when it can't, and the JSON body (clientCorrelationId, batchId, message).
      */
+    /** The rejected payees as Zeebe returns them (a list of maps), or none. */
+    static List<RejectedPayee> rejectedPayees(Object variable, ObjectMapper objectMapper) {
+        if (!(variable instanceof List<?> list) || list.isEmpty()) {
+            return List.of();
+        }
+        return objectMapper.convertValue(list, objectMapper.getTypeFactory().constructCollectionType(List.class, RejectedPayee.class));
+    }
+
     private void prepare(Exchange exchange, String message, Set<String> callbackHosts) throws Exception {
         // checked again here: a process started before this check existed, or by another route, may hold
         // any
@@ -140,8 +150,10 @@ public class SendCallbackRoute extends BaseRouteBuilder {
         logger.info("Callback body: {}", message);
         String batchId = exchange.getProperty(BATCH_ID, String.class);
         String clientCorrelationId = exchange.getProperty(CLIENT_CORRELATION_ID, String.class);
-        BatchCallbackDTO batchCallbackDTO = new BatchCallbackDTO(clientCorrelationId, batchId, message);
         ObjectMapper objectMapper = new ObjectMapper();
+        List<RejectedPayee> rejected = rejectedPayees(exchange.getProperty(REJECTED_PAYEES), objectMapper);
+        BatchCallbackDTO batchCallbackDTO = new BatchCallbackDTO(clientCorrelationId, batchId, message,
+                rejected.isEmpty() ? null : rejected.size(), rejected.isEmpty() ? null : rejected);
         String jsonString = objectMapper.writeValueAsString(batchCallbackDTO);
         exchange.getIn().setBody(jsonString);
     }

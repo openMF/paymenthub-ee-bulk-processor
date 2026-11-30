@@ -164,6 +164,8 @@ public final class ZeebeVariables {
     public static final String BATCH_ACCOUNT_LOOKUP_RESPONSE = "batchAccountLookupResponse";
     public static final String PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT = "totalApprovedAmount";
     public static final String PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_COUNT = "totalApprovedCount";
+    /** The payees the batch account lookup left out, reported to the source in the callback (PHEE-542). */
+    public static final String REJECTED_PAYEES = "rejectedPayees";
     public static final String REGISTERING_INSTITUTION_ID = "X-Registering-Institution-ID";
     public static final String PAYEE_DFSP_ID = "payeeDfspId";
 
