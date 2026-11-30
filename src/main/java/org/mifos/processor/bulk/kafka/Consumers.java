@@ -27,7 +27,7 @@ import org.mifos.connector.common.mojaloop.dto.PartyIdInfo;
 import org.mifos.connector.common.mojaloop.dto.TransactionType;
 import org.mifos.connector.common.mojaloop.type.IdentifierType;
 import org.mifos.processor.bulk.properties.BpmnFlowsProperties;
-import org.mifos.processor.bulk.properties.KafkaTopicProperties;
+import org.mifos.processor.bulk.properties.KafkaProperties;
 import org.mifos.processor.bulk.schema.TransactionOlder;
 import org.mifos.processor.bulk.zeebe.ZeebeProcessStarter;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -128,12 +128,12 @@ public class Consumers {
     }
 
     /**
-     * From {@link KafkaTopicProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * From {@link KafkaProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
      * subclass's can't override it.
      */
     @Autowired
-    void useKafkaTopicPropertiesForConsumers(KafkaTopicProperties kafkaTopic) {
-        this.gsmaPayerTenant = kafkaTopic.payerTenant();
-        this.gsmaPayeeFsp = kafkaTopic.payeeFsp();
+    void useKafkaPropertiesForConsumers(KafkaProperties kafka) {
+        this.gsmaPayerTenant = kafka.topic().gsma().payerTenant();
+        this.gsmaPayeeFsp = kafka.topic().gsma().payeeFsp();
     }
 }

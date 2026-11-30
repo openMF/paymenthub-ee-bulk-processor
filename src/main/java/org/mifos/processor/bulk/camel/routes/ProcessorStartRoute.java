@@ -49,7 +49,6 @@ import org.mifos.processor.bulk.connectors.service.ProcessorStartRouteService;
 import org.mifos.processor.bulk.file.FileTransferService;
 import org.mifos.processor.bulk.properties.ApplicationProperties;
 import org.mifos.processor.bulk.properties.BatchFlowProperties;
-import org.mifos.processor.bulk.properties.BpmnFlowsProperties;
 import org.mifos.processor.bulk.properties.CallbackProperties;
 import org.mifos.processor.bulk.properties.CsvProperties;
 import org.mifos.processor.bulk.properties.PollingApiProperties;
@@ -81,8 +80,6 @@ public class ProcessorStartRoute extends BaseRouteBuilder {
     protected WorkerConfig workerConfig;
 
     private String bucketName;
-
-    private String workflowId;
 
     private int completionThreshold;
 
@@ -391,14 +388,5 @@ public class ProcessorStartRoute extends BaseRouteBuilder {
     @Autowired
     void usePollingApiPropertiesForProcessorStartRoute(PollingApiProperties pollingApi) {
         this.pollApiTimer = pollingApi.timer();
-    }
-
-    /**
-     * From {@link BpmnFlowsProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
-     * subclass's can't override it.
-     */
-    @Autowired
-    void useBpmnFlowsPropertiesForProcessorStartRoute(BpmnFlowsProperties bpmn) {
-        this.workflowId = bpmn.bulkProcessor();
     }
 }

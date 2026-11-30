@@ -136,11 +136,15 @@ class BatchFlowPropertiesBindingTest {
                 .forEach(environment.getPropertySources()::addLast);
         Binder binder = Binder.get(environment);
 
-        assertThat(binder.bind("bpmn.flows", BpmnFlowsProperties.class).get().bulkProcessor())
-                .isEqualTo("bulk_processor_account_lookup-DFSPID.bpmn");
+        assertThat(binder.bind("bpmn.flows", BpmnFlowsProperties.class).get().internationalRemittancePayer())
+                .isEqualTo("international_remittance_payer_process-{dfspid}");
         assertThat(binder.bind("pubsub", PubSubProperties.class).get().room().roomClass()).isEqualTo("GOV");
         assertThat(binder.bind("security-server", SecurityServerProperties.class).get().endpoints().subs()).isEqualTo("/room/subs");
-        assertThat(binder.bind("kafka.topic.gsma", KafkaTopicProperties.class).get().payeeFsp()).isEqualTo("bluebank");
+        KafkaProperties kafka = binder.bind("kafka", KafkaProperties.class).get();
+        assertThat(kafka.bootstrapAddress()).isEqualTo("kafka:9092");
+        assertThat(kafka.topic().gsma().name()).isEqualTo("gsma");
+        assertThat(kafka.topic().gsma().payeeFsp()).isEqualTo("bluebank");
+        assertThat(kafka.topic().slcb().name()).isEqualTo("slcb");
         assertThat(binder.bind("mock-payment-schema", MockPaymentSchemaProperties.class).get().endpoints().authorization())
                 .isEqualTo("/batches/");
         assertThat(binder.bind("camel", CamelServerProperties.class).get().disableSsl()).isFalse();

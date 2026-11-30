@@ -9,7 +9,6 @@ import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
 import org.mifos.processor.bulk.camel.routes.RouteId;
-import org.mifos.processor.bulk.properties.ApplicationProperties;
 import org.mifos.processor.bulk.properties.ZeebeProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,8 +26,6 @@ public abstract class BaseWorker {
 
     @Autowired
     protected ObjectMapper objectMapper;
-
-    private String bucketName;
 
     private int workerMaxJobs;
 
@@ -69,12 +66,6 @@ public abstract class BaseWorker {
             return true;
         }
         return failedProperty != null && Boolean.TRUE.equals(exchange.getProperty(failedProperty, Boolean.class));
-    }
-
-    /** From {@link ApplicationProperties} (PHEE-547: this was an {@code @Value} field). */
-    @Autowired
-    void useApplicationPropertiesForBaseWorker(ApplicationProperties app) {
-        this.bucketName = app.bucketName();
     }
 
     /**

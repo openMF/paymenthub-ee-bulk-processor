@@ -4,7 +4,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.boot.context.properties.bind.Name;
 import org.springframework.validation.annotation.Validated;
 
@@ -14,8 +13,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties(prefix = "cloud.aws")
-public record AwsProperties(@DefaultValue("true") boolean enabled, @NotBlank String s3BaseUrl, @NotNull @Valid Credentials credentials,
-        @NotNull @Valid Region region) {
+public record AwsProperties(@NotBlank String s3BaseUrl, @NotNull @Valid Credentials credentials, @NotNull @Valid Region region) {
 
     public record Credentials(@NotBlank String accessKey, @NotBlank String secretKey) {
 
