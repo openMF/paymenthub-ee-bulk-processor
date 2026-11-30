@@ -34,6 +34,9 @@ public class SendCallbackRoute extends BaseRouteBuilder {
     /** Exchange property: why the callback URL can't be used; unset when it can. */
     static final String CALLBACK_REJECTED = "callbackRejected";
 
+    /** Exchange property: the message of a failed batch's callback. */
+    public static final String FAILURE_MESSAGE = "failureCallbackMessage";
+
     @Value("${callback.allowed-hosts:}")
     private String allowedHosts;
 
@@ -44,6 +47,7 @@ public class SendCallbackRoute extends BaseRouteBuilder {
     @SuppressWarnings("unchecked")
     public void configure() throws Exception {
         Set<String> callbackHosts = CallbackUrls.parseAllowedHosts(allowedHosts);
+        failureCallbackRoute(callbackHosts);
         /**
          * Base route for kicking off callback. Performs below tasks. Sends Callback to the set url Checks of response
          * code is anything not 2xx then retries
@@ -51,38 +55,8 @@ public class SendCallbackRoute extends BaseRouteBuilder {
 
         from(RouteId.SEND_CALLBACK.getValue()).id(RouteId.SEND_CALLBACK.getValue()).log("Starting route " + RouteId.SEND_CALLBACK.name())
                 .log("Sending callback for Batch Processing").setHeader(Exchange.HTTP_METHOD, constant("POST")).process(exchange -> {
-                    String message = String.format("The Batch Aggregation API was complete with : %s",
-                            exchange.getProperty(COMPLETION_RATE).toString());
-                    // checked again here: a process started before this check existed, or by another route, may hold
-                    // any
-                    // value. The URL goes in CamelHttpUri for a fixed HTTP endpoint, never into an endpoint URI, so it
-                    // can't name another Camel component (PHEE-515)
-                    String callbackUrl = exchange.getProperty(CALLBACK, String.class);
-                    exchange.removeProperty(CALLBACK_TARGET_SCHEME);
-                    exchange.removeProperty(CALLBACK_REJECTED);
-                    if (callbackUrl == null) {
-                        exchange.setProperty(CALLBACK_REJECTED, "no callback URL");
-                    } else {
-                        try {
-                            URI target = CallbackUrls.check(callbackUrl, callbackHosts);
-                            if (blockLocalAddresses) {
-                                CallbackUrls.checkAddress(target, InetAddress::getAllByName);
-                            }
-                            exchange.getIn().removeHeaders("CamelHttp*");
-                            exchange.getIn().setHeader(Exchange.HTTP_URI, target.toString());
-                            exchange.setProperty(CALLBACK_TARGET_SCHEME, target.getScheme().toLowerCase(Locale.ROOT));
-                        } catch (IllegalArgumentException e) {
-                            logger.error("Not sending the batch callback: {}", e.getMessage());
-                            exchange.setProperty(CALLBACK_REJECTED, e.getMessage());
-                        }
-                    }
-                    logger.info("Callback body: {}", message);
-                    String batchId = exchange.getProperty(BATCH_ID, String.class);
-                    String clientCorrelationId = exchange.getProperty(CLIENT_CORRELATION_ID, String.class);
-                    BatchCallbackDTO batchCallbackDTO = new BatchCallbackDTO(clientCorrelationId, batchId, message);
-                    ObjectMapper objectMapper = new ObjectMapper();
-                    String jsonString = objectMapper.writeValueAsString(batchCallbackDTO);
-                    exchange.getIn().setBody(jsonString);
+                    prepare(exchange, String.format("The Batch Aggregation API was complete with : %s",
+                            exchange.getProperty(COMPLETION_RATE).toString()), callbackHosts);
                 })
                 // Send the callback if a URL is provided
                 .choice().when(exchangeProperty(CALLBACK_TARGET_SCHEME).isNotNull()).setHeader(Exchange.HTTP_METHOD, constant("POST"))
@@ -129,6 +103,65 @@ public class SendCallbackRoute extends BaseRouteBuilder {
                     exchange.setProperty(CALLBACK_SUCCESS, false);
                     exchange.setProperty(ERROR_DESCRIPTION, callbackFailure(exchange));
                     exchange.setProperty(ERROR_CODE, exchange.getIn().getHeader(Exchange.HTTP_RESPONSE_CODE));
+                });
+    }
+
+    /**
+     * Checks the callback URL and sets the request: the URI and scheme when it can be used, {@link #CALLBACK_REJECTED}
+     * with the reason when it can't, and the JSON body (clientCorrelationId, batchId, message).
+     */
+    private void prepare(Exchange exchange, String message, Set<String> callbackHosts) throws Exception {
+        // checked again here: a process started before this check existed, or by another route, may hold
+        // any
+        // value. The URL goes in CamelHttpUri for a fixed HTTP endpoint, never into an endpoint URI, so it
+        // can't name another Camel component (PHEE-515)
+        String callbackUrl = exchange.getProperty(CALLBACK, String.class);
+        exchange.removeProperty(CALLBACK_TARGET_SCHEME);
+        exchange.removeProperty(CALLBACK_REJECTED);
+        if (callbackUrl == null) {
+            exchange.setProperty(CALLBACK_REJECTED, "no callback URL");
+        } else {
+            try {
+                URI target = CallbackUrls.check(callbackUrl, callbackHosts);
+                if (blockLocalAddresses) {
+                    CallbackUrls.checkAddress(target, InetAddress::getAllByName);
+                }
+                exchange.getIn().removeHeaders("CamelHttp*");
+                exchange.getIn().setHeader(Exchange.HTTP_URI, target.toString());
+                exchange.setProperty(CALLBACK_TARGET_SCHEME, target.getScheme().toLowerCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                logger.error("Not sending the batch callback: {}", e.getMessage());
+                exchange.setProperty(CALLBACK_REJECTED, e.getMessage());
+            }
+        }
+        logger.info("Callback body: {}", message);
+        String batchId = exchange.getProperty(BATCH_ID, String.class);
+        String clientCorrelationId = exchange.getProperty(CLIENT_CORRELATION_ID, String.class);
+        BatchCallbackDTO batchCallbackDTO = new BatchCallbackDTO(clientCorrelationId, batchId, message);
+        ObjectMapper objectMapper = new ObjectMapper();
+        String jsonString = objectMapper.writeValueAsString(batchCallbackDTO);
+        exchange.getIn().setBody(jsonString);
+    }
+
+    /**
+     * The failed batch's callback (PHEE-512): the client was never told that its batch failed. One attempt, no
+     * retry loop: {@link #CALLBACK_SUCCESS} says whether the target answered 2xx, {@link #ERROR_DESCRIPTION} why not.
+     */
+    private void failureCallbackRoute(Set<String> callbackHosts) {
+        from(RouteId.SEND_FAILURE_CALLBACK.getValue()).id(RouteId.SEND_FAILURE_CALLBACK.getValue())
+                .process(exchange -> prepare(exchange, exchange.getProperty(FAILURE_MESSAGE, String.class), callbackHosts)).choice()
+                .when(exchangeProperty(CALLBACK_TARGET_SCHEME).isNotNull()).setHeader(Exchange.HTTP_METHOD, constant("POST"))
+                .toD("${exchangeProperty." + CALLBACK_TARGET_SCHEME + "}://callback?throwExceptionOnFailure=false")
+                .log(LoggingLevel.INFO, "Failure callback answered ${header.CamelHttpResponseCode}").end().process(exchange -> {
+                    Object status = exchange.getIn().getHeader(Exchange.HTTP_RESPONSE_CODE);
+                    boolean delivered = exchange.getProperty(CALLBACK_REJECTED) == null && status != null
+                            && String.valueOf(status).matches("^2\\d{2}$");
+                    exchange.setProperty(CALLBACK_SUCCESS, delivered);
+                    if (!delivered) {
+                        String rejected = exchange.getProperty(CALLBACK_REJECTED, String.class);
+                        exchange.setProperty(ERROR_DESCRIPTION,
+                                rejected != null ? "Callback not sent: " + rejected : callbackFailure(exchange));
+                    }
                 });
     }
 

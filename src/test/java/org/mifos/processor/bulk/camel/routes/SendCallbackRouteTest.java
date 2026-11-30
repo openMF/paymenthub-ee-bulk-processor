@@ -135,4 +135,43 @@ class SendCallbackRouteTest {
         exchange.setProperty(PHASES, new ArrayList<>(List.of(50, 100)));
         return camel.createProducerTemplate().send(RouteId.SEND_CALLBACK.getValue(), exchange);
     }
+
+    // PHEE-512: a failed batch's callback
+
+    private Exchange sendFailure(String callbackUrl) {
+        Exchange exchange = new DefaultExchange(camel);
+        exchange.setProperty(CALLBACK, callbackUrl);
+        exchange.setProperty(BATCH_ID, "b1");
+        exchange.setProperty(CLIENT_CORRELATION_ID, "c1");
+        exchange.setProperty(SendCallbackRoute.FAILURE_MESSAGE, "The batch failed: BATCH_ACCOUNT_LOOKUP_FAILED - account-mapper down");
+        return camel.createProducerTemplate().send(RouteId.SEND_FAILURE_CALLBACK.getValue(), exchange);
+    }
+
+    @Test
+    void aFailedBatchsCallbackSaysWhy() {
+        Exchange exchange = sendFailure("http://127.0.0.1:" + server.getAddress().getPort() + "/batches/c1/callback");
+
+        assertThat(received).hasSize(1);
+        assertThat(received.get(0)).startsWith("POST /batches/c1/callback ").contains("\"batchId\":\"b1\"")
+                .contains("The batch failed: BATCH_ACCOUNT_LOOKUP_FAILED - account-mapper down");
+        assertThat(exchange.getProperty(CALLBACK_SUCCESS, Boolean.class)).isTrue();
+    }
+
+    @Test
+    void aFailedBatchsCallbackIsCheckedLikeAnyOther() {
+        Exchange exchange = sendFailure("direct:internal-route");
+
+        assertThat(directCalls).hasValue(0);
+        assertThat(exchange.getProperty(CALLBACK_SUCCESS, Boolean.class)).isFalse();
+        assertThat(exchange.getProperty(ERROR_DESCRIPTION, String.class)).startsWith("Callback not sent: ");
+    }
+
+    @Test
+    void aFailedBatchsCallbackThatIsRefusedSaysSo() {
+        status = 500;
+        Exchange exchange = sendFailure("http://127.0.0.1:" + server.getAddress().getPort() + "/cb");
+
+        assertThat(exchange.getProperty(CALLBACK_SUCCESS, Boolean.class)).isFalse();
+        assertThat(exchange.getProperty(ERROR_DESCRIPTION, String.class)).isEqualTo("Callback answered HTTP 500");
+    }
 }
