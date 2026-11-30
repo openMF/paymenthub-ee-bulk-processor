@@ -44,6 +44,7 @@ import org.mifos.processor.bulk.config.ExternalApiPayloadConfig;
 import org.mifos.processor.bulk.config.PaymentModeConfiguration;
 import org.mifos.processor.bulk.config.PaymentModeMapping;
 import org.mifos.processor.bulk.config.PaymentModeType;
+import org.mifos.processor.bulk.properties.BatchFlowProperties;
 import org.mifos.processor.bulk.schema.SubBatchEntity;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.mifos.processor.bulk.schema.TransactionResult;
@@ -72,7 +73,6 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
     @Value("${channel.hostname}")
     private String channelURL;
 
-    @Value("${config.partylookup.enable}")
     private boolean isPartyLookupEnabled;
 
     @Override
@@ -261,4 +261,9 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
         return transactionResultList;
     }
 
+    /** Settings from {@link BatchFlowProperties} (PHEE-547: these were {@code @Value} fields). */
+    @Autowired
+    void useBatchFlowProperties(BatchFlowProperties config) {
+        this.isPartyLookupEnabled = config.partylookup().enable();
+    }
 }

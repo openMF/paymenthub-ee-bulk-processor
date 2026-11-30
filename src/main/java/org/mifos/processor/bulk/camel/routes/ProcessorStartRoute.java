@@ -47,6 +47,7 @@ import org.mifos.processor.bulk.camel.config.CamelProperties;
 import org.mifos.processor.bulk.config.BudgetAccountConfig;
 import org.mifos.processor.bulk.connectors.service.ProcessorStartRouteService;
 import org.mifos.processor.bulk.file.FileTransferService;
+import org.mifos.processor.bulk.properties.BatchFlowProperties;
 import org.mifos.processor.bulk.properties.TenantImplementation;
 import org.mifos.processor.bulk.properties.TenantImplementationProperties;
 import org.mifos.processor.bulk.utility.PhaseUtils;
@@ -81,13 +82,10 @@ public class ProcessorStartRoute extends BaseRouteBuilder {
     @Value("${bpmn.flows.bulk-processor}")
     private String workflowId;
 
-    @Value("${config.completion-threshold-check.completion-threshold}")
     private int completionThreshold;
 
-    @Value("${config.completion-threshold-check.max-retry}")
     private int maxThresholdCheckRetry;
 
-    @Value("${config.completion-threshold-check.delay}")
     private int thresholdCheckDelay;
 
     @Value("${callback.max-retry}")
@@ -353,5 +351,13 @@ public class ProcessorStartRoute extends BaseRouteBuilder {
         response.put("errorDescription", String.format("Query parameter ?type=%s not supported", type));
         response.put("developerMessage", "");
         return response;
+    }
+
+    /** Settings from {@link BatchFlowProperties} (PHEE-547: these were {@code @Value} fields). */
+    @Autowired
+    void useBatchFlowProperties(BatchFlowProperties config) {
+        this.completionThreshold = config.completionThresholdCheck().completionThreshold();
+        this.maxThresholdCheckRetry = config.completionThresholdCheck().maxRetry();
+        this.thresholdCheckDelay = config.completionThresholdCheck().delay();
     }
 }

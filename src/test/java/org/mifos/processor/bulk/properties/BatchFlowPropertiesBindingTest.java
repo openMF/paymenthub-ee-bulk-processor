@@ -1,0 +1,86 @@
+package org.mifos.processor.bulk.properties;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
+
+/**
+ * PHEE-547: which environment variable names reach {@code config.*}, for {@code @Value} (the old code) and for
+ * {@link BatchFlowProperties} (the new). Gazelle sets these on bulk-processor's CR.
+ */
+class BatchFlowPropertiesBindingTest {
+
+    private static StandardEnvironment environmentWith(Map<String, Object> variables) {
+        StandardEnvironment environment = new StandardEnvironment();
+        MutablePropertySources sources = environment.getPropertySources();
+        sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+        sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+        sources.addFirst(new SystemEnvironmentPropertySource(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, variables));
+        // as Spring Boot does for every application: @Value lookups then go through the canonical mapping too
+        ConfigurationPropertySources.attach(environment);
+        return environment;
+    }
+
+    private static Map<String, Object> shipped(Map<String, Object> extra) {
+        Map<String, Object> all = new java.util.HashMap<>(Map.of("CONFIG_BATCHAGGREGATE_ENABLE", "true", "CONFIG_PARTYLOOKUP_ENABLE",
+                "true", "CONFIG_AUTHORIZATION_ENABLED", "true", "CONFIG_APPROVAL_ENABLE", "false", "CONFIG_ORDERING_ENABLE", "true",
+                "CONFIG_SPLITTING_ENABLE", "true", "CONFIG_FORMATTING_ENABLE", "false", "CONFIG_MERGEBACK_ENABLE", "true",
+                "CONFIG_DEDUPLICATION_ENABLED", "true", "CONFIG_COMPLETIONTHRESHOLDCHECK_ENABLE", "true"));
+        all.putAll(extra);
+        return all;
+    }
+
+    @Test
+    void theCanonicalNamesBindForTheTypedPropertiesAndForValue() {
+        StandardEnvironment environment = environmentWith(shipped(Map.of("CONFIG_SPLITTING_SUBBATCHSIZE", "2",
+                "CONFIG_COMPLETIONTHRESHOLDCHECK_COMPLETIONTHRESHOLD", "90", "CONFIG_ORDERING_FIELD", "payerIdentifier")));
+
+        BatchFlowProperties config = Binder.get(environment).bind("config", BatchFlowProperties.class).get();
+
+        assertThat(config.splitting().subBatchSize()).isEqualTo(2);
+        assertThat(config.completionThresholdCheck().completionThreshold()).isEqualTo(90);
+        assertThat(config.completionThresholdCheck().enable()).isTrue();
+        assertThat(config.ordering().field()).isEqualTo("payerIdentifier");
+        assertThat(config.deduplication().enabled()).isTrue();
+        // and an image still on @Value reads the same names: Gazelle's CR can switch to them first
+        assertThat(environment.getProperty("config.splitting.sub-batch-size")).isEqualTo("2");
+        assertThat(environment.getProperty("config.completion-threshold-check.completion-threshold")).isEqualTo("90");
+    }
+
+    @Test
+    void gazellesUnderscoredNamesBindToo() {
+        // Gazelle's CR writes dashed properties with underscores; Spring Boot 3 maps those to the typed properties as
+        // well, so switching from @Value needs no CR change
+        StandardEnvironment environment = environmentWith(shipped(Map.of("CONFIG_SPLITTING_SUB_BATCH_SIZE", "2",
+                "CONFIG_COMPLETION_THRESHOLD_CHECK_ENABLE", "false", "CONFIG_COMPLETION_THRESHOLD_CHECK_COMPLETION_THRESHOLD", "80")));
+
+        BatchFlowProperties config = Binder.get(environment).bind("config", BatchFlowProperties.class).get();
+
+        assertThat(config.splitting().subBatchSize()).isEqualTo(2);
+        assertThat(config.completionThresholdCheck().completionThreshold()).isEqualTo(80);
+        assertThat(environment.getProperty("config.splitting.sub-batch-size")).isEqualTo("2");
+    }
+
+    @Test
+    void theShippedApplicationYamlBinds() throws Exception {
+        StandardEnvironment environment = environmentWith(Map.of());
+        new org.springframework.boot.env.YamlPropertySourceLoader()
+                .load("shipped", new org.springframework.core.io.ClassPathResource("application.yaml"))
+                .forEach(environment.getPropertySources()::addLast);
+
+        BatchFlowProperties config = Binder.get(environment).bind("config", BatchFlowProperties.class).get();
+
+        assertThat(config.minimumSuccessfulTxRatio()).isEqualTo(0.90);
+        assertThat(config.ordering().field()).isEqualTo("payerIdentifier");
+        assertThat(config.splitting().subBatchSize()).isEqualTo(5);
+        assertThat(config.completionThresholdCheck().maxRetry()).isEqualTo(10);
+        assertThat(config.deduplication().enabled()).isTrue();
+        assertThat(config.formatting().standard()).isEqualTo("DEFAULT");
+    }
+}
