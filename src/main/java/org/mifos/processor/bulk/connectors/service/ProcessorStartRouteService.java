@@ -47,6 +47,7 @@ import org.mifos.processor.bulk.config.Program;
 import org.mifos.processor.bulk.config.RegisteringInstitutionConfig;
 import org.mifos.processor.bulk.file.FileTransferService;
 import org.mifos.processor.bulk.schema.Transaction;
+import org.mifos.processor.bulk.utility.BatchCurrencies;
 import org.mifos.processor.bulk.utility.PhaseUtils;
 import org.mifos.processor.bulk.zeebe.ZeebeProcessStarter;
 import org.slf4j.Logger;
@@ -106,8 +107,13 @@ public class ProcessorStartRouteService {
             processorStartRoute.setErrorResponse(exchange, 400, "Invalid file structure",
                     "The file uploaded contains wrong structure. Please upload correct file columns and try again.");
         } else {
-            logger.debug("Filename: {}", fileName);
-            processorStartRoute.setResponse(exchange, 200);
+            String mixedCurrencies = BatchCurrencies.mixedCurrencyError(file);
+            if (mixedCurrencies != null) {
+                processorStartRoute.setErrorResponse(exchange, 400, "Mixed currencies", mixedCurrencies);
+            } else {
+                logger.debug("Filename: {}", fileName);
+                processorStartRoute.setResponse(exchange, 200);
+            }
         }
     }
 
@@ -233,6 +239,19 @@ public class ProcessorStartRouteService {
         file.setReadable(true);
 
         logger.debug("File absolute path: {}", file.getAbsolutePath());
+
+        // POST /batchtransactions rejects such a file with a 400 before this; the multipart bulk-transfer intake has
+        // answered 202 already, so the batch isn't started and the reason is logged (PHEE-529)
+        String mixedCurrencies = BatchCurrencies.mixedCurrencyError(file);
+        if (mixedCurrencies != null) {
+            logger.error("Batch {} not started: {}", batchId, mixedCurrencies);
+            JSONObject rejected = new JSONObject();
+            rejected.put("errorCode", 400);
+            rejected.put("errorDescription", "Mixed currencies");
+            rejected.put("developerMessage", mixedCurrencies);
+            exchange.getIn().setBody(rejected.toString());
+            return;
+        }
 
         boolean verifyData = processorStartRoute.verifyData(file);
         logger.debug("Data verification result {}", verifyData);
