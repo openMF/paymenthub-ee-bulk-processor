@@ -25,6 +25,7 @@ import org.mifos.processor.bulk.properties.CallbackProperties;
 import org.mifos.processor.bulk.schema.BatchCallbackDTO;
 import org.mifos.processor.bulk.schema.RejectedPayee;
 import org.mifos.processor.bulk.utility.CallbackUrls;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -112,17 +113,37 @@ public class SendCallbackRoute extends BaseRouteBuilder {
     }
 
     /**
-     * Checks the callback URL and sets the request: the URI and scheme when it can be used, {@link #CALLBACK_REJECTED}
-     * with the reason when it can't, and the JSON body (clientCorrelationId, batchId, message).
+     * The rejected payees as Zeebe returns them (a list of maps), or none. A value that doesn't read as rejected payees
+     * is logged and left out, so the callback still goes (PHEE-542).
      */
-    /** The rejected payees as Zeebe returns them (a list of maps), or none. */
     static List<RejectedPayee> rejectedPayees(Object variable, ObjectMapper objectMapper) {
         if (!(variable instanceof List<?> list) || list.isEmpty()) {
             return List.of();
         }
-        return objectMapper.convertValue(list, objectMapper.getTypeFactory().constructCollectionType(List.class, RejectedPayee.class));
+        try {
+            return objectMapper.convertValue(list, objectMapper.getTypeFactory().constructCollectionType(List.class, RejectedPayee.class));
+        } catch (IllegalArgumentException e) {
+            LoggerFactory.getLogger(SendCallbackRoute.class).warn(
+                    "Variable {} isn't a list of rejected payees; sending the callback without it: {}", REJECTED_PAYEES, e.getMessage());
+            return List.of();
+        }
     }
 
+    /**
+     * The callback's JSON body: clientCorrelationId, batchId and message, plus numberOfFailedCases and
+     * failedAccountLookups when the account lookup left payees out (PHEE-542).
+     */
+    static String callbackBody(String clientCorrelationId, String batchId, String message, Object rejectedPayeesVariable,
+            ObjectMapper objectMapper) throws Exception {
+        List<RejectedPayee> rejected = rejectedPayees(rejectedPayeesVariable, objectMapper);
+        return objectMapper.writeValueAsString(new BatchCallbackDTO(clientCorrelationId, batchId, message,
+                rejected.isEmpty() ? null : rejected.size(), rejected.isEmpty() ? null : rejected));
+    }
+
+    /**
+     * Checks the callback URL and sets the request: the URI and scheme when it can be used, {@link #CALLBACK_REJECTED}
+     * with the reason when it can't, and the JSON body ({@link #callbackBody}).
+     */
     private void prepare(Exchange exchange, String message, Set<String> callbackHosts) throws Exception {
         // checked again here: a process started before this check existed, or by another route, may hold
         // any
@@ -150,12 +171,8 @@ public class SendCallbackRoute extends BaseRouteBuilder {
         logger.info("Callback body: {}", message);
         String batchId = exchange.getProperty(BATCH_ID, String.class);
         String clientCorrelationId = exchange.getProperty(CLIENT_CORRELATION_ID, String.class);
-        ObjectMapper objectMapper = new ObjectMapper();
-        List<RejectedPayee> rejected = rejectedPayees(exchange.getProperty(REJECTED_PAYEES), objectMapper);
-        BatchCallbackDTO batchCallbackDTO = new BatchCallbackDTO(clientCorrelationId, batchId, message,
-                rejected.isEmpty() ? null : rejected.size(), rejected.isEmpty() ? null : rejected);
-        String jsonString = objectMapper.writeValueAsString(batchCallbackDTO);
-        exchange.getIn().setBody(jsonString);
+        exchange.getIn()
+                .setBody(callbackBody(clientCorrelationId, batchId, message, exchange.getProperty(REJECTED_PAYEES), new ObjectMapper()));
     }
 
     /**

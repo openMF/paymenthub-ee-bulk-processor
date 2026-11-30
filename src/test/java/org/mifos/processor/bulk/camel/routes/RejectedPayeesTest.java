@@ -4,11 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.zeebe.client.impl.ZeebeObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.mifos.processor.bulk.schema.BatchCallbackDTO;
 import org.mifos.processor.bulk.schema.BeneficiaryDTO;
 import org.mifos.processor.bulk.schema.RejectedPayee;
 import org.mifos.processor.bulk.schema.Transaction;
@@ -49,29 +49,40 @@ class RejectedPayeesTest {
         assertThat(rejected).containsExactly(new RejectedPayee("r2", "0423999999", "RJCT", "AC03", RejectedPayee.NOT_REGISTERED));
     }
 
-    @Test
-    void zeebesListOfMapsBecomesRejectedPayees() {
-        ObjectMapper objectMapper = new ObjectMapper();
-        Object fromZeebe = List.of(Map.of("instructionID", "r2", "payeeFunctionalID", "0423999999", "status", "RJCT", "reasonCode", "AC03",
-                "failureReason", RejectedPayee.NOT_REGISTERED));
+    private static final RejectedPayee ONE = new RejectedPayee("r2", "0423999999", "RJCT", "AC03", RejectedPayee.NOT_REGISTERED);
 
-        assertThat(SendCallbackRoute.rejectedPayees(fromZeebe, objectMapper))
-                .containsExactly(new RejectedPayee("r2", "0423999999", "RJCT", "AC03", RejectedPayee.NOT_REGISTERED));
-        assertThat(SendCallbackRoute.rejectedPayees(null, objectMapper)).isEmpty();
-        assertThat(SendCallbackRoute.rejectedPayees(List.of(), objectMapper)).isEmpty();
+    @Test
+    void whatZeebesMapperWritesReadsBackAsRejectedPayees() {
+        // the route sets the variable through the Zeebe client; the send-callback job gets it back as JSON maps
+        ZeebeObjectMapper zeebe = new ZeebeObjectMapper();
+        Object fromZeebe = zeebe.fromJsonAsMap(zeebe.toJson(Map.of("rejectedPayees", List.of(ONE)))).get("rejectedPayees");
+
+        assertThat(SendCallbackRoute.rejectedPayees(fromZeebe, new ObjectMapper())).containsExactly(ONE);
+        assertThat(SendCallbackRoute.rejectedPayees(null, new ObjectMapper())).isEmpty();
+        assertThat(SendCallbackRoute.rejectedPayees(List.of(), new ObjectMapper())).isEmpty();
     }
 
     @Test
-    void theCallbackListsThemOnlyWhenThereAreAny() throws Exception {
-        ObjectMapper objectMapper = new ObjectMapper();
-        JsonNode plain = objectMapper.readTree(objectMapper.writeValueAsString(new BatchCallbackDTO("c1", "b1", "done")));
-        assertThat(plain.has("numberFailedCases")).isFalse();
-        assertThat(plain.has("failedAccountLookups")).isFalse();
+    void anUnreadableValueIsLeftOut_andTheCallbackStillGoes() throws Exception {
+        String body = SendCallbackRoute.callbackBody("c1", "b1", "done", List.of("not a payee"), new ObjectMapper());
+        assertThat(new ObjectMapper().readTree(body).get("message").asText()).isEqualTo("done");
+        // a field added later doesn't break an older reader
+        Object withExtra = List.of(Map.of("instructionID", "r2", "payeeFunctionalID", "0423999999", "status", "RJCT", "reasonCode", "AC03",
+                "failureReason", RejectedPayee.NOT_REGISTERED, "newField", "x"));
+        assertThat(SendCallbackRoute.rejectedPayees(withExtra, new ObjectMapper())).containsExactly(ONE);
+    }
 
-        RejectedPayee one = new RejectedPayee("r2", "0423999999", "RJCT", "AC03", RejectedPayee.NOT_REGISTERED);
-        JsonNode withRejections = objectMapper
-                .readTree(objectMapper.writeValueAsString(new BatchCallbackDTO("c1", "b1", "done", 1, List.of(one))));
-        assertThat(withRejections.get("numberFailedCases").asInt()).isEqualTo(1);
+    @Test
+    void theCallbackBodyUsesTheSpecsNames_onlyWhenThereAreRejections() throws Exception {
+        ObjectMapper objectMapper = new ObjectMapper();
+        JsonNode plain = objectMapper.readTree(SendCallbackRoute.callbackBody("c1", "b1", "done", null, objectMapper));
+        assertThat(plain.has("numberOfFailedCases")).isFalse();
+        assertThat(plain.has("failedAccountLookups")).isFalse();
+        assertThat(plain.has("clientCorrelationId")).isTrue();
+
+        JsonNode withRejections = objectMapper.readTree(SendCallbackRoute.callbackBody("c1", "b1", "done",
+                new ZeebeObjectMapper().fromJsonAsMap(new ZeebeObjectMapper().toJson(Map.of("v", List.of(ONE)))).get("v"), objectMapper));
+        assertThat(withRejections.get("numberOfFailedCases").asInt()).isEqualTo(1);
         assertThat(withRejections.get("failedAccountLookups").get(0).get("instructionID").asText()).isEqualTo("r2");
         assertThat(withRejections.get("failedAccountLookups").get(0).get("reasonCode").asText()).isEqualTo("AC03");
     }

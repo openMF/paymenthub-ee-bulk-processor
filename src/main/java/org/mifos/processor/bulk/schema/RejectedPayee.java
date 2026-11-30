@@ -1,5 +1,7 @@
 package org.mifos.processor.bulk.schema;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 /**
  * A payee the account lookup couldn't resolve, so it was left out of the payment (PHEE-542). The source is told
  * about each one in the batch callback, in the shape of the GovStack spec's failed account lookups
@@ -7,11 +9,17 @@ package org.mifos.processor.bulk.schema;
  * ISO 20022 status ({@code RJCT}) and reason code. The spec names no reason codes; {@code AC03} (invalid creditor
  * account) is Payment Hub's choice for a payee the mapper doesn't know.
  *
+ * <p>
+ * Deviation from the spec: its {@code instructionID} is at most 16 characters; Payment Hub's is the row's request ID, a
+ * 36-character UUID, kept whole rather than truncated so it stays unique (as {@code clientCorrelationId} already
+ * exceeds the spec's 12).
+ *
  * @param instructionID
  *            the row's request ID
  * @param payeeFunctionalID
  *            the payee's identifier in the batch file
  */
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record RejectedPayee(String instructionID, String payeeFunctionalID, String status, String reasonCode, String failureReason) {
 
     public static final String NOT_REGISTERED = "The payee is not registered in the account mapper";
