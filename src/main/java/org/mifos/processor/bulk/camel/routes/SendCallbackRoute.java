@@ -34,6 +34,10 @@ public class SendCallbackRoute extends BaseRouteBuilder {
     /** Exchange property: why the callback URL can't be used; unset when it can. */
     static final String CALLBACK_REJECTED = "callbackRejected";
 
+    /** The failure callback's connect and response timeouts, in milliseconds. */
+    long failureConnectTimeoutMs = 5_000;
+    long failureResponseTimeoutMs = 30_000;
+
     /** Exchange property: the message of a failed batch's callback. */
     public static final String FAILURE_MESSAGE = "failureCallbackMessage";
 
@@ -151,7 +155,10 @@ public class SendCallbackRoute extends BaseRouteBuilder {
         from(RouteId.SEND_FAILURE_CALLBACK.getValue()).id(RouteId.SEND_FAILURE_CALLBACK.getValue())
                 .process(exchange -> prepare(exchange, exchange.getProperty(FAILURE_MESSAGE, String.class), callbackHosts)).choice()
                 .when(exchangeProperty(CALLBACK_TARGET_SCHEME).isNotNull()).setHeader(Exchange.HTTP_METHOD, constant("POST"))
-                .toD("${exchangeProperty." + CALLBACK_TARGET_SCHEME + "}://callback?throwExceptionOnFailure=false")
+                // timeouts: a target that never answers mustn't hold the failed batch past the job's timeout (and
+                // reactivate the job, sending the callback twice)
+                .toD("${exchangeProperty." + CALLBACK_TARGET_SCHEME + "}://callback?throwExceptionOnFailure=false&connectTimeout="
+                        + failureConnectTimeoutMs + "&responseTimeout=" + failureResponseTimeoutMs)
                 .log(LoggingLevel.INFO, "Failure callback answered ${header.CamelHttpResponseCode}").end().process(exchange -> {
                     Object status = exchange.getIn().getHeader(Exchange.HTTP_RESPONSE_CODE);
                     boolean delivered = exchange.getProperty(CALLBACK_REJECTED) == null && status != null

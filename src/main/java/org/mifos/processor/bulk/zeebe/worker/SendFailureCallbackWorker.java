@@ -23,16 +23,17 @@ import org.springframework.stereotype.Component;
 @Component
 public class SendFailureCallbackWorker extends BaseWorker {
 
-    /** The message the client gets: "The batch failed", then the flow's errorCode and errorDescription when set. */
-    static String failureMessage(Object errorCode, Object errorDescription) {
-        StringBuilder message = new StringBuilder("The batch failed");
-        if (errorCode != null && !String.valueOf(errorCode).isBlank()) {
-            message.append(": ").append(errorCode);
-            if (errorDescription != null && !String.valueOf(errorDescription).isBlank()) {
-                message.append(" - ").append(errorDescription);
-            }
-        }
-        return message.toString();
+    /**
+     * The batch failure codes the flow sets, with what the client is told for each. The client gets only these: the
+     * flow's errorDescription can hold internal detail (an exception's host and port), and errorCode is also written by
+     * other steps (a progress callback's HTTP status), so an unknown code isn't a reason for this failure.
+     */
+    static final Map<String, String> CLIENT_REASONS = Map.of("BATCH_ACCOUNT_LOOKUP_FAILED", "the payees' accounts could not be looked up");
+
+    /** The message the client gets: "The batch failed", with the reason when the flow's code is a known one. */
+    static String failureMessage(Object errorCode) {
+        String reason = errorCode == null ? null : CLIENT_REASONS.get(String.valueOf(errorCode));
+        return reason == null ? "The batch failed" : "The batch failed: " + errorCode + " (" + reason + ")";
     }
 
     @Override
@@ -43,8 +44,7 @@ public class SendFailureCallbackWorker extends BaseWorker {
             exchange.setProperty(CALLBACK, variables.get(CALLBACK));
             exchange.setProperty(BATCH_ID, variables.get(BATCH_ID));
             exchange.setProperty(CLIENT_CORRELATION_ID, variables.get(CLIENT_CORRELATION_ID));
-            exchange.setProperty(SendCallbackRoute.FAILURE_MESSAGE,
-                    failureMessage(variables.get(ERROR_CODE), variables.get(ERROR_DESCRIPTION)));
+            exchange.setProperty(SendCallbackRoute.FAILURE_MESSAGE, failureMessage(variables.get(ERROR_CODE)));
             sendToCamelRoute(RouteId.SEND_FAILURE_CALLBACK, exchange);
 
             Map<String, Object> result = new HashMap<>();
@@ -53,8 +53,13 @@ public class SendFailureCallbackWorker extends BaseWorker {
             result.put("failureCallbackSent", delivered);
             if (!delivered) {
                 Object reason = exchange.getProperty(ERROR_DESCRIPTION) != null ? exchange.getProperty(ERROR_DESCRIPTION)
-                        : exchange.getException() == null ? null : exchange.getException().getMessage();
-                logger.warn("Failed batch {}: its callback wasn't delivered: {}", variables.get(BATCH_ID), reason);
+                        : exchange.getException() == null ? null : exchange.getException().getClass().getSimpleName();
+                result.put("failureCallbackError", String.valueOf(reason));
+                if (variables.get(CALLBACK) == null) {
+                    logger.info("Failed batch {} has no callback URL: no failure callback", variables.get(BATCH_ID));
+                } else {
+                    logger.warn("Failed batch {}: its callback wasn't delivered: {}", variables.get(BATCH_ID), reason);
+                }
             }
             client.newCompleteCommand(job.getKey()).variables(result).send();
         });

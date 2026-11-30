@@ -174,4 +174,52 @@ class SendCallbackRouteTest {
         assertThat(exchange.getProperty(CALLBACK_SUCCESS, Boolean.class)).isFalse();
         assertThat(exchange.getProperty(ERROR_DESCRIPTION, String.class)).isEqualTo("Callback answered HTTP 500");
     }
+
+    @Test
+    void aFailureCallbackToATargetThatNeverAnswersTimesOut() throws Exception {
+        // the timeouts are read when the route is built: a context of its own, with a short one
+        SendCallbackRoute quick = new SendCallbackRoute();
+        quick.objectMapper = new ObjectMapper();
+        ReflectionTestUtils.setField(quick, "allowedHosts", "");
+        ReflectionTestUtils.setField(quick, "blockLocalAddresses", false);
+        quick.failureResponseTimeoutMs = 500;
+        CamelContext quickCamel = new DefaultCamelContext();
+        quickCamel.addRoutes(quick);
+        quickCamel.start();
+        HttpServer silent = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        silent.createContext("/", exchange -> {
+            try {
+                Thread.sleep(5_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        silent.start();
+        try {
+            long start = System.nanoTime();
+            Exchange exchange = new DefaultExchange(quickCamel);
+            exchange.setProperty(CALLBACK, "http://127.0.0.1:" + silent.getAddress().getPort() + "/cb");
+            exchange.setProperty(BATCH_ID, "b1");
+            exchange.setProperty(SendCallbackRoute.FAILURE_MESSAGE, "The batch failed");
+            exchange = quickCamel.createProducerTemplate().send(RouteId.SEND_FAILURE_CALLBACK.getValue(), exchange);
+
+            assertThat(java.time.Duration.ofNanos(System.nanoTime() - start)).isLessThan(java.time.Duration.ofSeconds(4));
+            assertThat(exchange.getProperty(CALLBACK_SUCCESS, Boolean.class)).isNotEqualTo(Boolean.TRUE);
+        } finally {
+            silent.stop(0);
+            quickCamel.stop();
+        }
+    }
+
+    @Test
+    void aFailureCallbackToAClosedPortIsNotDelivered() throws Exception {
+        int closed;
+        try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
+            closed = socket.getLocalPort();
+        }
+        Exchange exchange = sendFailure("http://127.0.0.1:" + closed + "/cb");
+
+        assertThat(exchange.getProperty(CALLBACK_SUCCESS, Boolean.class)).isNotEqualTo(Boolean.TRUE);
+    }
 }

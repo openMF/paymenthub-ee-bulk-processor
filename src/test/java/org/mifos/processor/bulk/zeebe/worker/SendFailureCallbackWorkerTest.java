@@ -8,10 +8,15 @@ import org.junit.jupiter.api.Test;
 class SendFailureCallbackWorkerTest {
 
     @Test
-    void theMessageSaysWhyWhenTheFlowDoes() {
-        assertThat(SendFailureCallbackWorker.failureMessage("BATCH_ACCOUNT_LOOKUP_FAILED", "account-mapper down"))
-                .isEqualTo("The batch failed: BATCH_ACCOUNT_LOOKUP_FAILED - account-mapper down");
-        assertThat(SendFailureCallbackWorker.failureMessage("ORDERING_FAILED", null)).isEqualTo("The batch failed: ORDERING_FAILED");
-        assertThat(SendFailureCallbackWorker.failureMessage(null, "ignored without a code")).isEqualTo("The batch failed");
+    void aKnownFailureCodeIsGivenWithFixedText() {
+        assertThat(SendFailureCallbackWorker.failureMessage("BATCH_ACCOUNT_LOOKUP_FAILED"))
+                .isEqualTo("The batch failed: BATCH_ACCOUNT_LOOKUP_FAILED (the payees' accounts could not be looked up)");
+    }
+
+    @Test
+    void anyOtherCodeIsNotAReasonForThisFailure() {
+        // errorCode is also written by other steps, e.g. a progress callback's HTTP status
+        assertThat(SendFailureCallbackWorker.failureMessage("500")).isEqualTo("The batch failed");
+        assertThat(SendFailureCallbackWorker.failureMessage(null)).isEqualTo("The batch failed");
     }
 }
