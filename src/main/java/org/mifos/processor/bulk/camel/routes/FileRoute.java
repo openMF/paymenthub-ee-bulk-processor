@@ -6,9 +6,9 @@ import static org.mifos.processor.bulk.camel.config.CamelProperties.SERVER_FILE_
 import java.io.File;
 import java.io.FileOutputStream;
 import org.mifos.processor.bulk.file.FileTransferService;
+import org.mifos.processor.bulk.properties.ApplicationProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -18,7 +18,6 @@ public class FileRoute extends BaseRouteBuilder {
     @Qualifier("awsStorage")
     private FileTransferService fileTransferService;
 
-    @Value("${application.bucket-name}")
     private String bucketName;
 
     @Override
@@ -54,5 +53,11 @@ public class FileRoute extends BaseRouteBuilder {
             exchange.setProperty(SERVER_FILE_NAME, serverFileName);
             logger.info("Uploaded file: {}", serverFileName);
         });
+    }
+
+    /** From {@link ApplicationProperties} (PHEE-547: this was an {@code @Value} field). */
+    @Autowired
+    void useApplicationProperties(ApplicationProperties app) {
+        this.bucketName = app.bucketName();
     }
 }

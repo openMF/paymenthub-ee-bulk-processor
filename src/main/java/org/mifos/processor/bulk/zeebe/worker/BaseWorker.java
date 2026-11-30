@@ -9,6 +9,7 @@ import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
 import org.mifos.processor.bulk.camel.routes.RouteId;
+import org.mifos.processor.bulk.properties.ApplicationProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,7 +28,6 @@ public abstract class BaseWorker {
     @Autowired
     protected ObjectMapper objectMapper;
 
-    @Value("${application.bucket-name}")
     private String bucketName;
 
     @Value("${zeebe.client.evenly-allocated-max-jobs}")
@@ -72,4 +72,9 @@ public abstract class BaseWorker {
         return failedProperty != null && Boolean.TRUE.equals(exchange.getProperty(failedProperty, Boolean.class));
     }
 
+    /** From {@link ApplicationProperties} (PHEE-547: this was an {@code @Value} field). */
+    @Autowired
+    void useApplicationPropertiesForBaseWorker(ApplicationProperties app) {
+        this.bucketName = app.bucketName();
+    }
 }

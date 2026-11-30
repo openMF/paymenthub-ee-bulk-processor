@@ -10,6 +10,8 @@ import org.apache.camel.Processor;
 import org.mifos.connector.common.interceptor.annotation.EnableJsonWebSignature;
 import org.mifos.processor.bulk.api.ApiOriginFilter;
 import org.mifos.processor.bulk.camel.config.HttpClientConfigurerTrustAllCACerts;
+import org.mifos.processor.bulk.properties.ApplicationProperties;
+import org.mifos.processor.bulk.properties.AwsProperties;
 import org.mifos.processor.bulk.properties.BatchFlowProperties;
 import org.mifos.processor.bulk.properties.IdentityAccountMapperProperties;
 import org.mifos.processor.bulk.properties.OperationsAppProperties;
@@ -22,7 +24,8 @@ import org.springframework.context.annotation.Primary;
 
 @SpringBootApplication
 @EnableJsonWebSignature
-@EnableConfigurationProperties({ OperationsAppProperties.class, IdentityAccountMapperProperties.class, BatchFlowProperties.class })
+@EnableConfigurationProperties({ OperationsAppProperties.class, IdentityAccountMapperProperties.class, BatchFlowProperties.class,
+        ApplicationProperties.class, AwsProperties.class })
 public class BulkProcessorApplication {
 
     public static void main(String[] args) {

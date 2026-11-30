@@ -83,4 +83,23 @@ class BatchFlowPropertiesBindingTest {
         assertThat(config.deduplication().enabled()).isTrue();
         assertThat(config.formatting().standard()).isEqualTo("DEFAULT");
     }
+
+    @Test
+    void theShippedStorageSettingsBind() throws Exception {
+        StandardEnvironment environment = environmentWith(Map.of("AWS_ACCESS_KEY", "key", "AWS_SECRET_KEY", "s3cr3t-value"));
+        new org.springframework.boot.env.YamlPropertySourceLoader()
+                .load("shipped", new org.springframework.core.io.ClassPathResource("application.yaml"))
+                .forEach(environment.getPropertySources()::addLast);
+        Binder binder = Binder.get(environment);
+
+        AwsProperties aws = binder.bind("cloud.aws", AwsProperties.class).get();
+        ApplicationProperties application = binder.bind("application", ApplicationProperties.class).get();
+
+        assertThat(application.bucketName()).isEqualTo("paymenthub-ee");
+        assertThat(aws.s3BaseUrl()).isEqualTo("http://minio.paymenthub.svc.cluster.local:9000");
+        assertThat(aws.region().staticRegion()).isEqualTo("us-east-1");
+        assertThat(aws.credentials().accessKey()).isEqualTo("key");
+        assertThat(aws.credentials().toString()).doesNotContain("s3cr3t-value");
+        assertThat(aws.credentials().secretKey()).isEqualTo("s3cr3t-value");
+    }
 }

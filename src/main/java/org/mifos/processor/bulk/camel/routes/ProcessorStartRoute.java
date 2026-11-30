@@ -47,6 +47,7 @@ import org.mifos.processor.bulk.camel.config.CamelProperties;
 import org.mifos.processor.bulk.config.BudgetAccountConfig;
 import org.mifos.processor.bulk.connectors.service.ProcessorStartRouteService;
 import org.mifos.processor.bulk.file.FileTransferService;
+import org.mifos.processor.bulk.properties.ApplicationProperties;
 import org.mifos.processor.bulk.properties.BatchFlowProperties;
 import org.mifos.processor.bulk.properties.TenantImplementation;
 import org.mifos.processor.bulk.properties.TenantImplementationProperties;
@@ -76,7 +77,6 @@ public class ProcessorStartRoute extends BaseRouteBuilder {
     @Autowired
     protected WorkerConfig workerConfig;
 
-    @Value("${application.bucket-name}")
     private String bucketName;
 
     @Value("${bpmn.flows.bulk-processor}")
@@ -359,5 +359,11 @@ public class ProcessorStartRoute extends BaseRouteBuilder {
         this.completionThreshold = config.completionThresholdCheck().completionThreshold();
         this.maxThresholdCheckRetry = config.completionThresholdCheck().maxRetry();
         this.thresholdCheckDelay = config.completionThresholdCheck().delay();
+    }
+
+    /** From {@link ApplicationProperties} (PHEE-547: this was an {@code @Value} field). */
+    @Autowired
+    void useApplicationProperties(ApplicationProperties app) {
+        this.bucketName = app.bucketName();
     }
 }

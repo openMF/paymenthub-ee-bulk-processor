@@ -45,6 +45,7 @@ import org.mifos.processor.bulk.config.BudgetAccountConfig;
 import org.mifos.processor.bulk.config.Program;
 import org.mifos.processor.bulk.config.RegisteringInstitutionConfig;
 import org.mifos.processor.bulk.file.FileTransferService;
+import org.mifos.processor.bulk.properties.ApplicationProperties;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.mifos.processor.bulk.utility.PhaseUtils;
 import org.mifos.processor.bulk.zeebe.ZeebeProcessStarter;
@@ -80,7 +81,6 @@ public class ProcessorStartRouteService {
     @Autowired
     private BudgetAccountConfig budgetAccountConfig;
 
-    @Value("${application.bucket-name}")
     private String bucketName;
 
     @Value("${csv.size}")
@@ -301,5 +301,11 @@ public class ProcessorStartRouteService {
         }
 
         exchange.getIn().setBody(response.toString());
+    }
+
+    /** From {@link ApplicationProperties} (PHEE-547: this was an {@code @Value} field). */
+    @Autowired
+    void useApplicationProperties(ApplicationProperties app) {
+        this.bucketName = app.bucketName();
     }
 }

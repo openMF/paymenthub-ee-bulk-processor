@@ -9,6 +9,7 @@ import java.util.List;
 import org.apache.camel.Exchange;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.model.RouteDefinition;
+import org.mifos.processor.bulk.properties.AwsProperties;
 import org.mifos.processor.bulk.properties.OperationsAppProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,7 +30,6 @@ public abstract class BaseRouteBuilder extends RouteBuilder {
     @Value("#{'${tenants}'.split(',')}")
     protected List<String> tenants;
 
-    @Value("${cloud.aws.s3BaseUrl}")
     protected String awsS3BaseUrl;
 
     public Logger logger = LoggerFactory.getLogger(this.getClass());
@@ -56,5 +56,11 @@ public abstract class BaseRouteBuilder extends RouteBuilder {
         public String toString() {
             return text;
         }
+    }
+
+    /** From {@link AwsProperties} (PHEE-547: this was an {@code @Value} field). */
+    @Autowired
+    void useAwsPropertiesForBaseRoute(AwsProperties aws) {
+        this.awsS3BaseUrl = aws.s3BaseUrl();
     }
 }
