@@ -13,8 +13,12 @@ import org.mifos.processor.bulk.camel.config.HttpClientConfigurerTrustAllCACerts
 import org.mifos.processor.bulk.properties.ApplicationProperties;
 import org.mifos.processor.bulk.properties.AwsProperties;
 import org.mifos.processor.bulk.properties.BatchFlowProperties;
+import org.mifos.processor.bulk.properties.CallbackProperties;
+import org.mifos.processor.bulk.properties.CsvProperties;
 import org.mifos.processor.bulk.properties.IdentityAccountMapperProperties;
 import org.mifos.processor.bulk.properties.OperationsAppProperties;
+import org.mifos.processor.bulk.properties.PollingApiProperties;
+import org.mifos.processor.bulk.properties.ZeebeProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -25,7 +29,8 @@ import org.springframework.context.annotation.Primary;
 @SpringBootApplication
 @EnableJsonWebSignature
 @EnableConfigurationProperties({ OperationsAppProperties.class, IdentityAccountMapperProperties.class, BatchFlowProperties.class,
-        ApplicationProperties.class, AwsProperties.class })
+        ApplicationProperties.class, AwsProperties.class, CallbackProperties.class, CsvProperties.class, PollingApiProperties.class,
+        ZeebeProperties.class })
 public class BulkProcessorApplication {
 
     public static void main(String[] args) {

@@ -102,4 +102,29 @@ class BatchFlowPropertiesBindingTest {
         assertThat(aws.credentials().toString()).doesNotContain("s3cr3t-value");
         assertThat(aws.credentials().secretKey()).isEqualTo("s3cr3t-value");
     }
+
+    @Test
+    void theShippedCallbackCsvPollingAndZeebeSettingsBind() throws Exception {
+        StandardEnvironment environment = environmentWith(Map.of("ZEEBE_BROKER_CONTACTPOINT", "paymenthub-infra-zeebe-gateway:26500",
+                "CALLBACK_ALLOWED_HOSTS", "paymenthub-ee-connector-mock-payment-schema"));
+        new org.springframework.boot.env.YamlPropertySourceLoader()
+                .load("shipped", new org.springframework.core.io.ClassPathResource("application.yaml"))
+                .forEach(environment.getPropertySources()::addLast);
+        Binder binder = Binder.get(environment);
+
+        CallbackProperties callback = binder.bind("callback", CallbackProperties.class).get();
+        CsvProperties csv = binder.bind("csv", CsvProperties.class).get();
+        PollingApiProperties polling = binder.bind("pollingapi", PollingApiProperties.class).get();
+        ZeebeProperties zeebe = binder.bind("zeebe", ZeebeProperties.class).get();
+
+        assertThat(callback.maxRetry()).isEqualTo(3);
+        assertThat(callback.allowedHosts()).isEqualTo("paymenthub-ee-connector-mock-payment-schema");
+        assertThat(callback.blockLocalAddresses()).isTrue();
+        assertThat(csv.columnNames()).hasSize(10).startsWith("id", "request_id");
+        assertThat(csv.size()).isEqualTo(100000);
+        assertThat(polling.path()).isEqualTo("/batch/Summary/");
+        assertThat(polling.timer()).isEqualTo("120");
+        assertThat(zeebe.broker().contactpoint()).isEqualTo("paymenthub-infra-zeebe-gateway:26500");
+        assertThat(zeebe.client().evenlyAllocatedMaxJobs()).isEqualTo(1000);
+    }
 }

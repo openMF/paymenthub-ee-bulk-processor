@@ -49,6 +49,9 @@ import org.mifos.processor.bulk.connectors.service.ProcessorStartRouteService;
 import org.mifos.processor.bulk.file.FileTransferService;
 import org.mifos.processor.bulk.properties.ApplicationProperties;
 import org.mifos.processor.bulk.properties.BatchFlowProperties;
+import org.mifos.processor.bulk.properties.CallbackProperties;
+import org.mifos.processor.bulk.properties.CsvProperties;
+import org.mifos.processor.bulk.properties.PollingApiProperties;
 import org.mifos.processor.bulk.properties.TenantImplementation;
 import org.mifos.processor.bulk.properties.TenantImplementationProperties;
 import org.mifos.processor.bulk.utility.PhaseUtils;
@@ -88,16 +91,12 @@ public class ProcessorStartRoute extends BaseRouteBuilder {
 
     private int thresholdCheckDelay;
 
-    @Value("${callback.max-retry}")
     private int maxCallbackRetry;
 
-    @Value("${pollingApi.timer}")
     private String pollApiTimer;
 
-    @Value("#{'${csv.columnNames}'.split(',')}")
     private List<String> columnNames;
 
-    @Value("${csv.size}")
     private int csvSize;
 
     private final Logger logger = LoggerFactory.getLogger(this.getClass());
@@ -365,5 +364,33 @@ public class ProcessorStartRoute extends BaseRouteBuilder {
     @Autowired
     void useApplicationProperties(ApplicationProperties app) {
         this.bucketName = app.bucketName();
+    }
+
+    /**
+     * From {@link CallbackProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useCallbackPropertiesForProcessorStartRoute(CallbackProperties callback) {
+        this.maxCallbackRetry = callback.maxRetry();
+    }
+
+    /**
+     * From {@link CsvProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useCsvPropertiesForProcessorStartRoute(CsvProperties csv) {
+        this.columnNames = csv.columnNames();
+        this.csvSize = csv.size();
+    }
+
+    /**
+     * From {@link PollingApiProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void usePollingApiPropertiesForProcessorStartRoute(PollingApiProperties pollingApi) {
+        this.pollApiTimer = pollingApi.timer();
     }
 }
