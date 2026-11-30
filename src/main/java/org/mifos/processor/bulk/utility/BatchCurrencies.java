@@ -2,45 +2,101 @@ package org.mifos.processor.bulk.utility;
 
 import com.fasterxml.jackson.databind.MappingIterator;
 import com.fasterxml.jackson.dataformat.csv.CsvMapper;
-import com.fasterxml.jackson.dataformat.csv.CsvSchema;
+import com.fasterxml.jackson.dataformat.csv.CsvParser;
 import java.io.File;
 import java.io.IOException;
-import java.util.Map;
+import java.util.Currency;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * The currencies in a batch file. A batch holds one currency: its totals are only meaningful in one, and the operations
- * database stores one per batch (PHEE-529).
+ * Checks a batch file's currencies at intake. A batch holds one currency: its totals only mean something in one, and
+ * the operations database stores one per batch, as a three-letter code (PHEE-529). Every row must have a valid
+ * ISO 4217 currency, and they must all be the same one (compared ignoring case).
+ *
+ * <p>
+ * It also reads every row with a CSV parser, so a row that doesn't parse (an unquoted comma, an unterminated quote) is
+ * rejected here, with its line number. That failure used to surface later as an exception the intake didn't handle, and
+ * the caller got 200 with an empty body and no batch.
+ * </p>
+ *
+ * <p>
+ * Its own {@link CsvMapper}: a static check with no Spring dependency, so it can be unit-tested on a file.
+ * </p>
  */
 public final class BatchCurrencies {
 
     private static final CsvMapper CSV = new CsvMapper();
 
-    private BatchCurrencies() {}
-
-    /** The distinct values of the file's {@code currency} column, trimmed and upper-cased; blanks are left out. */
-    public static Set<String> in(File file) throws IOException {
-        Set<String> currencies = new TreeSet<>();
-        try (MappingIterator<Map<String, String>> rows = CSV.readerForMapOf(String.class).with(CsvSchema.emptySchema().withHeader())
-                .readValues(file)) {
-            while (rows.hasNext()) {
-                String currency = rows.next().get("currency");
-                if (currency != null && !currency.isBlank()) {
-                    currencies.add(currency.trim().toUpperCase(java.util.Locale.ROOT));
-                }
-            }
-        }
-        return currencies;
+    /** Why a file is refused: the error information and description of the 400 answer. */
+    public record Rejection(String error, String description) {
     }
 
-    /** The 400 description for a file with more than one currency, or null when it has at most one. */
-    public static String mixedCurrencyError(File file) throws IOException {
-        Set<String> currencies = in(file);
-        if (currencies.size() <= 1) {
+    private BatchCurrencies() {}
+
+    /** Null when the file's currencies are acceptable; otherwise why not. */
+    public static Rejection check(File file) {
+        int line = 1;
+        try (MappingIterator<String[]> rows = CSV.readerFor(String[].class).with(CsvParser.Feature.WRAP_AS_ARRAY).readValues(file)) {
+            if (!rows.hasNext()) {
+                return new Rejection("Invalid file structure", "The file is empty.");
+            }
+            String[] header = rows.next();
+            int column = indexOf(header, "currency");
+            if (column < 0) {
+                return new Rejection("Invalid file structure", "The file has no currency column.");
+            }
+            Set<String> currencies = new TreeSet<>();
+            while (rows.hasNext()) {
+                line++;
+                String[] row = rows.next();
+                if (row.length == 1 && row[0].isBlank()) {
+                    continue; // a blank line
+                }
+                if (row.length != header.length) {
+                    return new Rejection("Invalid file structure",
+                            "Line " + line + " has " + row.length + " values; the header has " + header.length + ".");
+                }
+                String currency = row[column].trim().toUpperCase(Locale.ROOT);
+                if (currency.isEmpty()) {
+                    return new Rejection("Invalid currency", "Line " + line + " has no currency.");
+                }
+                if (!isIsoCode(currency)) {
+                    return new Rejection("Invalid currency",
+                            "Line " + line + ": " + row[column].trim() + " isn't an ISO 4217 currency code.");
+                }
+                currencies.add(currency);
+            }
+            if (currencies.size() > 1) {
+                return new Rejection("Mixed currencies", "The file has amounts in more than one currency (" + String.join(", ", currencies)
+                        + "). A batch must be in one currency: send one file per currency.");
+            }
             return null;
+        } catch (IOException | RuntimeException e) {
+            // Jackson reports a malformed row as an unchecked RuntimeJsonMappingException from hasNext()
+            return new Rejection("Invalid file structure", "Line " + line + " can't be read: " + e.getMessage());
         }
-        return "The file has amounts in more than one currency (" + String.join(", ", currencies)
-                + "). A batch must be in one currency: send one file per currency.";
+    }
+
+    private static int indexOf(String[] header, String name) {
+        for (int i = 0; i < header.length; i++) {
+            if (name.equals(header[i].trim())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isIsoCode(String code) {
+        if (code.length() != 3) {
+            return false;
+        }
+        try {
+            Currency.getInstance(code);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 }

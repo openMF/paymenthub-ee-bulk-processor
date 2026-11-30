@@ -49,7 +49,6 @@ import org.mifos.processor.bulk.connectors.service.ProcessorStartRouteService;
 import org.mifos.processor.bulk.file.FileTransferService;
 import org.mifos.processor.bulk.properties.TenantImplementation;
 import org.mifos.processor.bulk.properties.TenantImplementationProperties;
-import org.mifos.processor.bulk.utility.BatchCurrencies;
 import org.mifos.processor.bulk.utility.PhaseUtils;
 import org.mifos.processor.bulk.utility.Utils;
 import org.mifos.processor.bulk.zeebe.ZeebeProcessStarter;
@@ -218,13 +217,8 @@ public class ProcessorStartRoute extends BaseRouteBuilder {
                         setErrorResponse(exchange, 400, "Invalid file structure",
                                 "The file uploaded contains wrong structure." + " Please upload correct file columns and try again.");
                     } else {
-                        String mixedCurrencies = BatchCurrencies.mixedCurrencyError(file);
-                        if (mixedCurrencies != null) {
-                            setErrorResponse(exchange, 400, "Mixed currencies", mixedCurrencies);
-                        } else {
-                            logger.debug("Filename: {}", fileName);
-                            setResponse(exchange, 200);
-                        }
+                        logger.debug("Filename: {}", fileName);
+                        setResponse(exchange, 200);
                     }
 
                 }).log("Completed route direct:validateFileSyncResponse");
