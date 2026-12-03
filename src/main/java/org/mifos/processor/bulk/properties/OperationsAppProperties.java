@@ -1,8 +1,10 @@
 package org.mifos.processor.bulk.properties;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 /**
@@ -15,8 +17,8 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties(prefix = "operations-app")
-public record OperationsAppProperties(@NotNull String contactpoint, @NotNull String username, @NotNull String password,
-        @NotNull @Valid Endpoints endpoints) {
+public record OperationsAppProperties(@NotNull String contactpoint, @NotBlank String username, @NotBlank String password,
+        @DefaultValue("client") String clientId, @DefaultValue("") String clientSecret, @NotNull @Valid Endpoints endpoints) {
 
     public record Endpoints(@NotNull String batchTransaction, @NotNull String batchSummary, @NotNull String batchAggregate,
             @NotNull String auth) {

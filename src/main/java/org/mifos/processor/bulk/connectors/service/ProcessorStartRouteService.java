@@ -29,7 +29,6 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PURPOSE;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.REQUEST_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.TENANT_ID;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.zeebe.client.api.command.ClientStatusException;
 import java.io.File;
@@ -198,11 +197,9 @@ public class ProcessorStartRouteService {
             transaction.setPayerIdentifierType(program.getIdentifierType());
             transaction.setPayerIdentifier(program.getIdentifierValue());
             resultTransactionList.add(transaction);
-            try {
-                logger.debug("Txn: {}", objectMapper.writeValueAsString(transaction));
-            } catch (JsonProcessingException e) {
-                throw new RuntimeException(e);
-            }
+            // the transaction holds the payer and the payee: its id only; personal data stays out of the log
+            // (PHEE-515)
+            logger.debug("Txn: row {} (request {})", transaction.getId(), transaction.getRequestId());
         });
 
         exchange.setProperty(RESULT_TRANSACTION_LIST, resultTransactionList);
@@ -269,8 +266,9 @@ public class ProcessorStartRouteService {
         variables.put(PAYEE_DFSP_ID, payeeDfspId);
         processorStartRoute.setConfigProperties(variables);
 
-        logger.info("Zeebe variables published: {}", variables);
-        logger.info("Variables published to zeebe: {}", variables);
+        // names only: the values include payer and payee identifiers (PHEE-515), and the callback URL may carry
+        // a token
+        logger.info("Zeebe variables published: {}", variables.keySet());
 
         JSONObject response = new JSONObject();
         // Check if GovStack mode (registeringInstituteId is set) to select appropriate workflow

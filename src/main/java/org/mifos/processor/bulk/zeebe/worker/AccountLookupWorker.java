@@ -49,7 +49,8 @@ public class AccountLookupWorker extends BaseWorker {
         zeebeClient.newWorker().jobType(ACCOUNT_LOOKUP.getValue()).handler((client, job) -> {
             logger.info("Job '{}' started from process '{}' with key {}", job.getType(), job.getBpmnProcessId(), job.getKey());
             Map<String, Object> existingVariables = job.getVariablesAsMap();
-            logger.info(existingVariables.toString());
+            // names only: the values include payee identities; personal data stays out of the log (PHEE-515)
+            logger.info("Variables: {}", existingVariables.keySet());
             existingVariables.put(ACCOUNT_LOOKUP_RETRY_COUNT, 1);
             existingVariables.put(CACHED_TRANSACTION_ID, job.getKey());
 

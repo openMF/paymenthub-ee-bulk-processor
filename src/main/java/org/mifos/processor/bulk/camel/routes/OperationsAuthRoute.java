@@ -4,6 +4,9 @@ import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PLATF
 import static org.mifos.processor.bulk.camel.config.CamelProperties.OPS_APP_ACCESS_TOKEN;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.TENANT_ID;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.camel.Exchange;
@@ -18,13 +21,11 @@ public class OperationsAuthRoute extends BaseRouteBuilder {
     @SuppressWarnings("unchecked")
     public void configure() throws Exception {
 
-        from("rest:get:test/auth").to("direct:get-access-token");
-
         /**
          * Error handling route
          */
         from("direct:access-token-error").id("access-token-error").process(exchange -> {
-            logger.error("Error while fetching Access Token from server: " + exchange.getIn().getBody());
+            logger.error("Could not get an operations-app access token: HTTP {}", exchange.getIn().getHeader(Exchange.HTTP_RESPONSE_CODE));
         });
 
         /**
@@ -35,7 +36,6 @@ public class OperationsAuthRoute extends BaseRouteBuilder {
             // TODO: Figure out access token storage if required
             Map<String, Object> jsonObject = exchange.getIn().getBody(HashMap.class);
             exchange.setProperty(OPS_APP_ACCESS_TOKEN, jsonObject.get("access_token"));
-            logger.debug("Saved Access Token: " + exchange.getProperty(OPS_APP_ACCESS_TOKEN, String.class));
             exchange.getIn().setBody(jsonObject.toString());
         });
 
@@ -43,12 +43,16 @@ public class OperationsAuthRoute extends BaseRouteBuilder {
          * Fetch Access Token from SLCB
          */
         getBaseExternalApiRequestRouteDefinition("access-token-fetch", HttpRequestMethod.POST)
-                .setHeader(Exchange.REST_HTTP_QUERY,
-                        simpleF("username=%s&password=%s&grant_type=%s", operationsAppProperties.username(),
-                                operationsAppProperties.password(), "password"))
-                .setHeader("Authorization", constant("Basic Y2xpZW50Og=="))
+                // A form-encoded body, not a query string: the URL (and so the credentials) ends up in access logs, and
+                // the values were Simple expressions, so a password containing "${...}" was evaluated (PHEE-515)
+                .setHeader(Exchange.CONTENT_TYPE, constant("application/x-www-form-urlencoded"))
+                .setBody(exchange -> passwordGrantForm(operationsAppProperties.username(), operationsAppProperties.password()))
+                .setHeader("Authorization",
+                        constant(basicClientAuthorization(operationsAppProperties.clientId(), operationsAppProperties.clientSecret())))
                 .setHeader(HEADER_PLATFORM_TENANT_ID, simple("${exchangeProperty." + TENANT_ID + "}"))
-                .toD(operationsAppProperties.authUrl() + "?bridgeEndpoint=true").log(LoggingLevel.INFO, "Auth response: \n\n ${body}");
+                .toD(operationsAppProperties.authUrl() + "?bridgeEndpoint=true")
+                // the body is the token: log the outcome only
+                .log(LoggingLevel.INFO, "Access token request answered ${header.CamelHttpResponseCode}");
 
         /**
          * Access Token check validity and return value
@@ -56,5 +60,16 @@ public class OperationsAuthRoute extends BaseRouteBuilder {
         from("direct:get-access-token").id("get-access-token").to("direct:access-token-fetch").choice()
                 .when(header("CamelHttpResponseCode").isEqualTo("200")).log("Access Token Fetch Successful").to("direct:access-token-save")
                 .otherwise().log("Access Token Fetch Unsuccessful").to("direct:access-token-error");
+    }
+
+    /** The password grant's form body, URL-encoded. */
+    static String passwordGrantForm(String username, String password) {
+        return "grant_type=password&username=" + URLEncoder.encode(username, StandardCharsets.UTF_8) + "&password="
+                + URLEncoder.encode(password, StandardCharsets.UTF_8);
+    }
+
+    /** HTTP Basic for the OAuth client; the BFF's client is "client" with an empty secret by default. */
+    static String basicClientAuthorization(String clientId, String clientSecret) {
+        return "Basic " + Base64.getEncoder().encodeToString((clientId + ":" + clientSecret).getBytes(StandardCharsets.UTF_8));
     }
 }

@@ -52,7 +52,8 @@ public class AuthorizationWorker extends BaseWorker {
                 return;
             }
 
-            logger.debug("Variables: {}", variables);
+            // names only: the values include payer and payee identifiers (PHEE-515)
+            logger.debug("Variables: {}", variables.keySet());
 
             String payerIdentifier = (String) variables.get("payerIdentifier");
             String totalBatchAmount = (String) variables.get("partyLookupSuccessfulTransactionAmount");
@@ -90,7 +91,7 @@ public class AuthorizationWorker extends BaseWorker {
 
         logger.debug("Auth API request headers: {}", headers);
         logger.info("MockPaymentSchema endpoint: {}", endpoint);
-        logger.debug("Body: {}", objectMapper.writeValueAsString(requestPayload));
+        // the payload names the payer: personal data stays out of the log (PHEE-515)
         ResponseEntity<String> responseEntity = restTemplate.exchange(endpoint, HttpMethod.POST, requestEntity, String.class);
         // Spring 6: getStatusCode() returns HttpStatusCode; convert to keep the HttpStatus signature
         return HttpStatus.valueOf(responseEntity.getStatusCode().value());

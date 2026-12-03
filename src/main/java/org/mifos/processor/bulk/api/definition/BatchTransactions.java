@@ -25,7 +25,10 @@ public interface BatchTransactions {
     String batchTransactions(HttpServletRequest httpServletRequest, HttpServletResponse httpServletResponse,
             @RequestHeader(value = HEADER_CLIENT_CORRELATION_ID) String requestId,
             @RequestHeader(value = FILE_NAME, required = false) String fileName, @RequestHeader(value = PURPOSE) String purpose,
-            @RequestHeader(value = HEADER_TYPE) String type, @RequestHeader(value = HEADER_PLATFORM_TENANT_ID) String tenant,
+            // not required here: the controller answers a missing or unknown tenant with a 400 (a missing header was a
+            // 500)
+            @RequestHeader(value = HEADER_TYPE) String type,
+            @RequestHeader(value = HEADER_PLATFORM_TENANT_ID, required = false) String tenant,
             @RequestHeader(value = HEADER_REGISTERING_INSTITUTE_ID, required = false) String registeringInstitutionId,
             @RequestHeader(value = HEADER_PROGRAM_ID, required = false) String programId,
             @RequestHeader(value = CALLBACK, required = false) String callbackUrl,

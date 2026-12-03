@@ -29,8 +29,6 @@ public class BatchAggregateRoute extends BaseRouteBuilder {
     @Override
     public void configure() throws Exception {
 
-        from("rest:get:test/batch/summary").to(RouteId.BATCH_AGGREGATE.getValue());
-
         /**
          * Base route for kicking off ordering logic. Performs below tasks. 1. Downloads the csv form cloud. 2. Builds
          * the [Transaction] array using [direct:get-transaction-array] route. 3. Format the data based on the
@@ -46,9 +44,9 @@ public class BatchAggregateRoute extends BaseRouteBuilder {
         getBaseExternalApiRequestRouteDefinition("batch-aggregate-api-call", HttpRequestMethod.GET)
                 // .setHeader(Exchange.REST_HTTP_QUERY, simple("batchId=${exchangeProperty." + BATCH_ID + "}"))
                 .setHeader("Authorization", simple("Bearer ${exchangeProperty." + OPS_APP_ACCESS_TOKEN + "}"))
-                .setHeader(HEADER_PLATFORM_TENANT_ID, simple("${exchangeProperty." + TENANT_ID + "}")).process(exchange -> {
-                    logger.info(exchange.getIn().getHeaders().toString());
-                }).toD(operationsAppProperties.batchAggregateUrl() + "${exchangeProperty." + BATCH_ID + "}?bridgeEndpoint=true")
+                // the headers carry the bearer token: they're not logged (PHEE-515)
+                .setHeader(HEADER_PLATFORM_TENANT_ID, simple("${exchangeProperty." + TENANT_ID + "}"))
+                .toD(operationsAppProperties.batchAggregateUrl() + "${exchangeProperty." + BATCH_ID + "}?bridgeEndpoint=true")
                 .log(LoggingLevel.INFO, "Actual dynamic endpoint called: ${header.CamelToEndpoint}")
                 .log(LoggingLevel.INFO, "Batch aggregate API response: \n\n ${body}")
                 .log(LoggingLevel.INFO, "Aggregate Response body: ${body}");

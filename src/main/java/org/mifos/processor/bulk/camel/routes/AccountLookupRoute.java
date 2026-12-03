@@ -10,12 +10,12 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PARTY_LOOKUP_FAILED;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.REGISTERING_INSTITUTION_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.REQUEST_ID;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import javax.net.ssl.HttpsURLConnection;
 import org.apache.camel.Exchange;
-import org.apache.camel.Processor;
 import org.mifos.connector.common.identityaccountmapper.dto.AccountMapperRequestDTO;
 import org.mifos.connector.common.identityaccountmapper.dto.BeneficiaryDTO;
 import org.mifos.processor.bulk.properties.IdentityAccountMapperProperties;
@@ -35,24 +35,21 @@ public class AccountLookupRoute extends BaseRouteBuilder {
 
     @Override
     public void configure() throws Exception {
-        Processor disableSslProcessor = new Processor() {
-
-            @Override
-            public void process(Exchange exchange) throws Exception {
-                // Disable SSL certificate validation
-                HttpsURLConnection.setDefaultHostnameVerifier((hostname, sslSession) -> true);
-            }
-        };
         from("direct:send-account-lookup").id("account-lookup").process(exchange -> {
             String callbackUrl = exchange.getProperty(CALLBACK, String.class);
             String registeringInstitutionId = exchange.getProperty(HEADER_REGISTERING_INSTITUTE_ID, String.class);
             exchange.getIn().setHeader(CALLBACK, callbackUrl);
             exchange.getIn().setHeader(HEADER_REGISTERING_INSTITUTE_ID, registeringInstitutionId);
+            // The values come from the transfer request (payeeIdentity is the payee's partyIdentifier). They were put
+            // into
+            // a toD endpoint URI as they were, so a value could add Camel endpoint options (proxyAuthHost=..., #bean
+            // references) or {{property}} placeholders, which pulled configured secrets into the request. They go in an
+            // encoded query string for a fixed endpoint now (PHEE-515).
+            exchange.getIn().setHeader(Exchange.HTTP_QUERY, accountLookupQuery(exchange.getProperty(PAYEE_IDENTITY, String.class),
+                    exchange.getProperty(PAYMENT_MODALITY, String.class), exchange.getProperty("requestId", String.class)));
         }).setHeader(Exchange.HTTP_METHOD, constant("GET"))
-                .toD(identityAccountMapperProperties.hostname() + identityAccountMapperProperties.accountLookup() + "?" + PAYEE_IDENTITY
-                        + "=${exchangeProperty.payeeIdentity}&" + PAYMENT_MODALITY + "=${exchangeProperty.paymentModality}&"
-                        + "requestId=${exchangeProperty.requestId}")
-                .log("API Response: ${body}").process(disableSslProcessor);
+                .to(identityAccountMapperProperties.hostname() + identityAccountMapperProperties.accountLookup())
+                .log("API Response: ${body}");
 
         from(RouteId.ACCOUNT_LOOKUP.getValue()).id(RouteId.ACCOUNT_LOOKUP.getValue()).log("Starting route " + RouteId.ACCOUNT_LOOKUP.name())
                 .process(exchange -> exchange.setProperty(OVERRIDE_HEADER, true)).bean(FileRouteService.class, "downloadFile")
@@ -68,8 +65,6 @@ public class AccountLookupRoute extends BaseRouteBuilder {
             logger.info("=== ACCOUNT LOOKUP ROUTE DEBUG ===");
             logger.info("Building beneficiary list from {} transactions", transactionList != null ? transactionList.size() : 0);
             transactionList.forEach(transaction -> {
-                logger.debug("Adding beneficiary - payeeIdentity: {}, paymentMode: {}", transaction.getPayeeIdentifier(),
-                        transaction.getPaymentMode());
                 beneficiaryDTOList.add(new BeneficiaryDTO(transaction.getPayeeIdentifier(), "", "", ""));
             });
             String requestId = exchange.getProperty(REQUEST_ID, String.class);
@@ -80,7 +75,8 @@ public class AccountLookupRoute extends BaseRouteBuilder {
             AccountMapperRequestDTO accountMapperRequestDTO = new AccountMapperRequestDTO(requestId, registeringInstitutionId,
                     beneficiaryDTOList);
             String requestBody = objectMapper.writeValueAsString(accountMapperRequestDTO);
-            logger.info("Request body to send to identity mapper ({} chars): {}", requestBody.length(), requestBody);
+            // the body lists every payee identity: its size only, as personal data stays out of the log (PHEE-515)
+            logger.info("Request body to send to identity mapper: {} chars", requestBody.length());
 
             exchange.getIn().setHeader(CALLBACK, callbackUrl);
             exchange.getIn().setHeader(REGISTERING_INSTITUTION_ID, registeringInstitutionId);
@@ -88,7 +84,17 @@ public class AccountLookupRoute extends BaseRouteBuilder {
             exchange.getIn().setBody(requestBody);
         }).setHeader(Exchange.HTTP_METHOD, constant("POST"))
                 .toD(identityAccountMapperProperties.hostname() + identityAccountMapperProperties.batchAccountLookup())
-                .log("API Response: ${body}").process(disableSslProcessor);
+                .log("API Response: ${body}");
 
+    }
+
+    /** The account-lookup query string, each value URL-encoded. */
+    static String accountLookupQuery(String payeeIdentity, String paymentModality, String requestId) {
+        return PAYEE_IDENTITY + "=" + encode(payeeIdentity) + "&" + PAYMENT_MODALITY + "=" + encode(paymentModality) + "&requestId="
+                + encode(requestId);
+    }
+
+    private static String encode(String value) {
+        return value == null ? "" : URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 }
