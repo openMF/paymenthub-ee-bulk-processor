@@ -47,14 +47,16 @@ public class AggregateWorker extends BaseWorker {
             sendToCamelRoute(RouteId.BATCH_AGGREGATE, exchange);
 
             Boolean batchStatusFailed = exchange.getProperty(BATCH_STATUS_FAILED, Boolean.class);
-            if (batchStatusFailed == null || !batchStatusFailed) {
-                if (exchange.getException() != null && exchange.getException().getMessage() != null
-                        && exchange.getException().getMessage().contains("404")) {
-                    logger.error("An error occurred, retrying");
-                    successRate = 0;
-                } else {
-                    successRate = exchange.getProperty(COMPLETION_RATE, Long.class).intValue();
-                }
+            Number completionRate = exchange.getProperty(COMPLETION_RATE, Number.class);
+            if (exchange.getException() != null || (!Boolean.TRUE.equals(batchStatusFailed) && completionRate == null)) {
+                // an exception, or a route that set no rate, was an NPE here (unboxing COMPLETION_RATE) and an
+                // incident: report it as a failed aggregate instead, and let the BPMN retry (PHEE-507)
+                logger.error("Batch aggregate for {} failed: {}", variables.get(BATCH_ID),
+                        exchange.getException() == null ? "no completion rate" : exchange.getException().getClass().getName());
+                variables.put(ERROR_CODE, null);
+                variables.put(ERROR_DESCRIPTION, "The batch aggregate failed");
+            } else if (!Boolean.TRUE.equals(batchStatusFailed)) {
+                successRate = completionRate.intValue();
             } else {
                 variables.put(ERROR_CODE, exchange.getProperty(ERROR_CODE));
                 variables.put(ERROR_DESCRIPTION, exchange.getProperty(ERROR_DESCRIPTION));

@@ -21,10 +21,9 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.SPLITTING_FAILED;
 import com.fasterxml.jackson.databind.SequenceWriter;
 import com.fasterxml.jackson.dataformat.csv.CsvMapper;
 import com.fasterxml.jackson.dataformat.csv.CsvSchema;
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileReader;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -36,7 +35,6 @@ import java.util.stream.Collectors;
 import org.apache.camel.LoggingLevel;
 import org.mifos.processor.bulk.schema.SubBatchEntity;
 import org.mifos.processor.bulk.schema.Transaction;
-import org.mifos.processor.bulk.utility.TransactionParser;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -67,13 +65,14 @@ public class SplittingRoute extends BaseRouteBuilder {
         // Creates the sub-batch CSVs
         from("direct:create-sub-batch-file").id("direct:create-sub-batch-file").log("Creating sub-batch file").process(exchange -> {
             String filepath = exchange.getProperty(LOCAL_FILE_PATH, String.class);
-            List<String> lines;
-            try (BufferedReader reader = new BufferedReader(new FileReader(filepath))) {
-                reader.readLine(); // header
-                lines = reader.lines().collect(Collectors.toList());
-            }
             List<Transaction> transactionList = exchange.getProperty(TRANSACTION_LIST, List.class);
             List<String> subBatchFile = new ArrayList<>();
+            long withoutPayeeDfsp = rowsWithoutPayeeDfsp(transactionList);
+            if (isPartyLookupEnabled && Boolean.TRUE.equals(exchange.getProperty("batchAccountLookup")) && withoutPayeeDfsp > 0) {
+                // a payee registered without a banking institution code: splitting by payee DFSP was an NPE (PHEE-507)
+                throw new IllegalStateException(withoutPayeeDfsp + " row(s) of " + filepath
+                        + " have no payee DFSP: register their payees with a banking institution code");
+            }
             Set<String> distinctPayeeIds = transactionList.stream().map(Transaction::getPayeeDfspId).collect(Collectors.toSet());
             logger.info("Payee id {}", distinctPayeeIds);
             logger.info("Number of payeeId {}", distinctPayeeIds.size());
@@ -114,7 +113,7 @@ public class SplittingRoute extends BaseRouteBuilder {
                 exchange.setProperty(RESULT_TRANSACTION_LIST, transactionList);
                 exchange.setProperty(TRANSACTION_LIST, transactionList);
             } else {
-                if (lines.size() <= subBatchSize) {
+                if (transactionList.size() <= subBatchSize) {
                     exchange.setProperty(SUB_BATCH_CREATED, false);
                     exchange.setProperty(SERVER_SUB_BATCH_FILE_NAME_ARRAY, new ArrayList<String>());
                     logger.info("Skipping creating sub batch, as batch size is less than configured sub-batch size");
@@ -124,25 +123,17 @@ public class SplittingRoute extends BaseRouteBuilder {
                 int subBatchCount = 1;
                 CsvSchema csvSchema = csvMapper.schemaFor(Transaction.class);
                 csvSchema = csvSchema.withHeader();
-                for (int i = 0; i < lines.size(); i += subBatchSize) {
-                    String subBatchId = UUID.randomUUID().toString();
+                for (List<Transaction> subBatchTransactions : subBatches(transactionList, subBatchSize)) {
                     String filename = UUID.randomUUID() + "_" + "sub-batch-" + subBatchCount + ".csv";
-                    logger.info("SubBatch Id {}", subBatchId);
-
-                    List<Transaction> subBatchTransactions = new ArrayList<>();
-                    for (int j = i; j < Math.min(i + subBatchSize, lines.size()); j++) {
-                        Transaction transaction = TransactionParser.parseLineToTransaction(lines.get(j));
-                        assert transaction != null;
-                        transaction.setBatchId(subBatchId); // Set the subBatchId for the transaction
-                        subBatchTransactions.add(transaction);
-                    }
+                    logger.info("SubBatch Id {}", subBatchTransactions.get(0).getBatchId());
 
                     // Write the list of Transactions to the file
                     File file = new File(filename);
                     try (SequenceWriter writer = csvMapper.writer(csvSchema).writeValues(file)) {
                         writer.writeAll(subBatchTransactions);
                     } catch (IOException e) {
-                        logger.error("Failed to write sub-batch file: " + filename, e);
+                        // it was logged and the file name used anyway, so a missing sub-batch was uploaded (PHEE-507)
+                        throw new UncheckedIOException("Could not write sub-batch file " + filename, e);
                     }
                     logger.info("Created sub-batch with file name {}", filename);
                     subBatchFile.add(filename); // Ensure this list is declared and accessible
@@ -229,5 +220,35 @@ public class SplittingRoute extends BaseRouteBuilder {
             totalAmount += Long.parseLong(transaction.getAmount());
         }
         return totalAmount;
+    }
+
+    /** Rows with no payee DFSP. Read back from the CSV, a missing DFSP is "" rather than null. */
+    static long rowsWithoutPayeeDfsp(List<Transaction> transactions) {
+        return transactions.stream().filter(transaction -> transaction.getPayeeDfspId() == null || transaction.getPayeeDfspId().isBlank())
+                .count();
+    }
+
+    /**
+     * The rows in sub-batches of {@code size}, each with a new sub-batch ID. The rows come from the CSV parsed by its
+     * header (direct:get-transaction-array). They were re-read from the file's raw lines and split on commas, by
+     * position: once a step had rewritten the file (ordering does, and it's on by default), the values were quoted and
+     * the columns in another order, so each request_id kept its quotes (and channel got them as X-CorrelationID), a
+     * note with a comma was cut, and program short code, cycle and payee DFSP were read from the wrong columns
+     * (PHEE-507). It sets each row's batch ID to its sub-batch's, as the payee-DFSP path does; the route then
+     * writes them back to the parent file too.
+     */
+    static List<List<Transaction>> subBatches(List<Transaction> transactions, int size) {
+        if (size < 1) {
+            // 0 looped until the heap ran out; a negative size threw IndexOutOfBounds
+            throw new IllegalArgumentException("config.splitting.sub-batch-size must be 1 or more, not " + size);
+        }
+        List<List<Transaction>> subBatches = new ArrayList<>();
+        for (int i = 0; i < transactions.size(); i += size) {
+            String subBatchId = UUID.randomUUID().toString();
+            List<Transaction> subBatch = new ArrayList<>(transactions.subList(i, Math.min(i + size, transactions.size())));
+            subBatch.forEach(transaction -> transaction.setBatchId(subBatchId));
+            subBatches.add(subBatch);
+        }
+        return subBatches;
     }
 }

@@ -31,6 +31,10 @@ public class FileRouteService {
         String filename = exchange.getProperty(SERVER_FILE_NAME, String.class);
 
         byte[] csvFile = fileTransferService.downloadFile(filename, bucketName);
+        if (csvFile == null) {
+            // was an NPE that didn't say which file (PHEE-507)
+            throw new IllegalStateException("Could not download " + filename + " from bucket " + bucketName);
+        }
         File file = new File(filename);
         try (FileOutputStream fos = new FileOutputStream(file)) {
             fos.write(csvFile);

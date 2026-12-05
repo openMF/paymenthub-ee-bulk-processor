@@ -51,6 +51,10 @@ public abstract class BaseWorker {
         zeebeClient.newWorker().jobType(worker.getValue()).handler(handler).name(worker.getValue()).maxJobsActive(workerMaxJobs).open();
     }
 
+    protected ProducerTemplate producerTemplate() {
+        return producerTemplate;
+    }
+
     public void sendToCamelRoute(RouteId routeId, Exchange exchange) {
         producerTemplate.send(routeId.getValue(), exchange);
     }

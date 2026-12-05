@@ -46,11 +46,8 @@ public class MergeBackRoute extends BaseRouteBuilder {
                     String file1 = exchange.getProperty(FILE_1, String.class);
                     String file2 = exchange.getProperty(FILE_2, String.class);
 
+                    // throws if the merge fails: MergeBackWorker then ends the merge as failed
                     String mergedFile = Utils.mergeCsvFile(file1, file2);
-                    if (mergedFile == null) {
-                        exchange.setProperty(MERGE_COMPLETED, false);
-                        return;
-                    }
                     if (exchange.getProperty(MERGE_ITERATION, Integer.class) == 1) {
                         // generate new name for merged file in case of first iteration
                         String newFileName = System.currentTimeMillis() + "_" + exchange.getProperty(BATCH_ID, String.class) + ".csv";
