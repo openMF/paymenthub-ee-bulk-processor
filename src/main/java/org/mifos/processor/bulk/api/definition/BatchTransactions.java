@@ -5,6 +5,7 @@ import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_CLIEN
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PLATFORM_TENANT_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PROGRAM_BATCH_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PROGRAM_ID;
+import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PROGRAM_INSTITUTION_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_REGISTERING_INSTITUTE_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.PAYEE_DFSP_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.FILE_NAME;
@@ -34,7 +35,8 @@ public interface BatchTransactions {
             @RequestHeader(value = HEADER_PROGRAM_ID, required = false) String programId,
             @RequestHeader(value = CALLBACK, required = false) String callbackUrl,
             @RequestHeader(value = PAYEE_DFSP_ID, required = false) String payeeDfspId,
-            @RequestHeader(value = HEADER_PROGRAM_BATCH_ID, required = false) String programBatchId) throws IOException;
+            @RequestHeader(value = HEADER_PROGRAM_BATCH_ID, required = false) String programBatchId,
+            @RequestHeader(value = HEADER_PROGRAM_INSTITUTION_ID, required = false) String programInstitutionId) throws IOException;
 
     // NEW execution reconciliation endpoint
     @PostMapping(value = "/batchtransactions/execution", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)

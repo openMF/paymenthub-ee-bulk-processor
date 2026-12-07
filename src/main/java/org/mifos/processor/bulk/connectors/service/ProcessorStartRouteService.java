@@ -6,9 +6,11 @@ import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_CLIEN
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PLATFORM_TENANT_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PROGRAM_BATCH_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PROGRAM_ID;
+import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PROGRAM_INSTITUTION_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_REGISTERING_INSTITUTE_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.IS_UPDATED;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.PROGRAM_ID;
+import static org.mifos.processor.bulk.camel.config.CamelProperties.PROGRAM_INSTITUTION_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.REGISTERING_INSTITUTE_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.RESULT_TRANSACTION_LIST;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.TENANT_NAME;
@@ -157,6 +159,7 @@ public class ProcessorStartRouteService {
         exchange.setProperty(PROGRAM_ID, programId);
         exchange.setProperty(CALLBACK, callbackUrl);
         exchange.setProperty(PROGRAM_BATCH_ID, exchange.getIn().getHeader(HEADER_PROGRAM_BATCH_ID, String.class));
+        exchange.setProperty(PROGRAM_INSTITUTION_ID, exchange.getIn().getHeader(HEADER_PROGRAM_INSTITUTION_ID, String.class));
     }
 
     public void startBatchProcessRaw(Exchange exchange) {
@@ -171,6 +174,13 @@ public class ProcessorStartRouteService {
     public void updateIncomingData(Exchange exchange) {
         String registeringInstituteId = exchange.getProperty(REGISTERING_INSTITUTE_ID, String.class);
         String programId = exchange.getProperty(PROGRAM_ID, String.class);
+        // a crediting batch handed to this bank (PHEE-486): it pays from the programme's account at this bank, named
+        // by the institution the hand-off carries
+        String programBatchId = exchange.getProperty(PROGRAM_BATCH_ID, String.class);
+        boolean handedOff = StringUtils.hasText(programBatchId);
+        if (handedOff) {
+            registeringInstituteId = exchange.getProperty(PROGRAM_INSTITUTION_ID, String.class);
+        }
         logger.debug("Inst id: {}, prog id: {}", registeringInstituteId, programId);
 
         if (!(StringUtils.hasText(registeringInstituteId) && StringUtils.hasText(programId))) {
@@ -186,8 +196,7 @@ public class ProcessorStartRouteService {
         RegisteringInstitutionConfig registeringInstitutionConfig = budgetAccountConfig.getByRegisteringInstituteId(registeringInstituteId);
 
         if (registeringInstitutionConfig == null) {
-            logger.debug("Element in nested in config: {}", budgetAccountConfig.getRegisteringInstitutions().get(0).getPrograms().size());
-            logger.debug("Registering institute id is null");
+            logger.debug("No budget-account configuration for registering institution {}", registeringInstituteId);
             exchange.setProperty(IS_UPDATED, false);
             return;
         }
@@ -200,11 +209,21 @@ public class ProcessorStartRouteService {
             return;
         }
 
+        Program.Account account = handedOff ? program.accountAt(exchange.getProperty(TENANT_NAME, String.class), registeringInstituteId)
+                : new Program.Account(program.getIdentifierType(), program.getIdentifierValue());
+        if (account == null) {
+            // each row then keeps its payer and is refused where it posts (the payer isn't this bank's customer)
+            logger.warn("Programme {} of {} has no account at {} (budget-account banks): crediting batch from {} keeps its payers",
+                    programId, registeringInstituteId, exchange.getProperty(TENANT_NAME), programBatchId);
+            exchange.setProperty(IS_UPDATED, false);
+            return;
+        }
+
         List<Transaction> resultTransactionList = new ArrayList<>();
 
         transactionList.forEach(transaction -> {
-            transaction.setPayerIdentifierType(program.getIdentifierType());
-            transaction.setPayerIdentifier(program.getIdentifierValue());
+            transaction.setPayerIdentifierType(account.getIdentifierType());
+            transaction.setPayerIdentifier(account.getIdentifierValue());
             resultTransactionList.add(transaction);
             // the transaction holds the payer and the payee: its id only; personal data stays out of the log
             // (PHEE-515)
@@ -214,8 +233,8 @@ public class ProcessorStartRouteService {
         exchange.setProperty(RESULT_TRANSACTION_LIST, resultTransactionList);
         exchange.setProperty(IS_UPDATED, true);
         exchange.setProperty(PROGRAM_NAME, program.getName());
-        exchange.setProperty(PAYER_IDENTIFIER_TYPE, program.getIdentifierType());
-        exchange.setProperty(PAYER_IDENTIFIER_VALUE, program.getIdentifierValue());
+        exchange.setProperty(PAYER_IDENTIFIER_TYPE, account.getIdentifierType());
+        exchange.setProperty(PAYER_IDENTIFIER_VALUE, account.getIdentifierValue());
     }
 
     public void startBatchProcessCsv(Exchange exchange) throws IOException {
@@ -275,6 +294,8 @@ public class ProcessorStartRouteService {
         variables.put(PAYEE_DFSP_ID, payeeDfspId);
         // set on a crediting batch handed to this tenant to pay, which init-sub-batch then pays here (PHEE-486)
         variables.put(PROGRAM_BATCH_ID, exchange.getProperty(PROGRAM_BATCH_ID));
+        // forwarded with a CLOSEDLOOP hand-off, so the paying bank pays from this programme's account there (PHEE-486)
+        variables.put(PROGRAM_ID, exchange.getProperty(PROGRAM_ID));
         // the batch's exact total, so the authorization step has an amount when no party lookup ran (PHEE-531)
         Object totalAmount = exchange.getProperty(TOTAL_AMOUNT);
         if (totalAmount != null) {

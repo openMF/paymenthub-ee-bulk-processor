@@ -80,6 +80,15 @@ public final class CamelProperties {
      */
     public static final String HEADER_PROGRAM_BATCH_ID = "X-Program-Batch-ID";
 
+    /**
+     * Sent with a hand-off, with {@code X-Program-ID}: the registering institution whose programme the crediting batch
+     * pays (PHEE-486). The paying bank pays from that programme's account at the bank. It isn't
+     * {@code X-Registering-Institution-ID}, which would run the paying bank's GovStack flow (its own account lookup).
+     */
+    public static final String HEADER_PROGRAM_INSTITUTION_ID = "X-Program-Institution-ID";
+
+    public static final String PROGRAM_INSTITUTION_ID = "programInstitutionId";
+
     /** True while init-sub-batch runs for a crediting batch handed to this tenant to pay (PHEE-486). */
     public static final String HANDED_OFF = "handedOff";
 

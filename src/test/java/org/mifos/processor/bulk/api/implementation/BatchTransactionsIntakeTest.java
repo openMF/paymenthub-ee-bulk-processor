@@ -72,6 +72,6 @@ class BatchTransactionsIntakeTest {
 
     private String intake(String tenant, String callbackUrl, MockHttpServletResponse response) {
         return controller.batchTransactions(new MockHttpServletRequest("POST", "/batchtransactions"), response, "req-1", "batch.csv",
-                "test", "csv", tenant, null, null, callbackUrl, null, null);
+                "test", "csv", tenant, null, null, callbackUrl, null, null, null);
     }
 }
