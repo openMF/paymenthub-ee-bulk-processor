@@ -5,12 +5,12 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import org.mifos.processor.bulk.format.Standard;
+import org.mifos.processor.bulk.properties.BatchFlowProperties;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.mifos.processor.bulk.zeebe.worker.WorkerConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -18,19 +18,14 @@ public class ConfigurationValidator {
 
     public Logger logger = LoggerFactory.getLogger(this.getClass());
 
-    @Value("${config.ordering.field}")
     private String orderingField;
 
-    @Value("${config.completion-threshold-check.completion-threshold}")
     private int completionRate;
 
-    @Value("${config.completion-threshold-check.max-retry}")
     private int maxThresholdCheckRetry;
 
-    @Value("${config.formatting.standard}")
     private String standard;
 
-    @Value("${config.splitting.sub-batch-size}")
     private int subBatchSize;
 
     @Autowired
@@ -110,5 +105,15 @@ public class ConfigurationValidator {
         ConfigurationValidationException(String message) {
             super(message);
         }
+    }
+
+    /** Settings from {@link BatchFlowProperties} (PHEE-547: these were {@code @Value} fields). */
+    @Autowired
+    void useBatchFlowProperties(BatchFlowProperties config) {
+        this.orderingField = config.ordering().field();
+        this.completionRate = config.completionThresholdCheck().completionThreshold();
+        this.maxThresholdCheckRetry = config.completionThresholdCheck().maxRetry();
+        this.standard = config.formatting().standard();
+        this.subBatchSize = config.splitting().subBatchSize();
     }
 }

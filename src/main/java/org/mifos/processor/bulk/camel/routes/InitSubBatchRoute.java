@@ -44,6 +44,8 @@ import org.mifos.processor.bulk.config.ExternalApiPayloadConfig;
 import org.mifos.processor.bulk.config.PaymentModeConfiguration;
 import org.mifos.processor.bulk.config.PaymentModeMapping;
 import org.mifos.processor.bulk.config.PaymentModeType;
+import org.mifos.processor.bulk.properties.BatchFlowProperties;
+import org.mifos.processor.bulk.properties.ChannelProperties;
 import org.mifos.processor.bulk.schema.SubBatchEntity;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.mifos.processor.bulk.schema.TransactionResult;
@@ -51,7 +53,6 @@ import org.mifos.processor.bulk.utility.Utils;
 import org.mifos.processor.bulk.zeebe.BpmnConfig;
 import org.mifos.processor.bulk.zeebe.ZeebeProcessStarter;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -69,10 +70,8 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
     @Autowired
     private ExternalApiPayloadConfig externalApiPayloadConfig;
 
-    @Value("${channel.hostname}")
     private String channelURL;
 
-    @Value("${config.partylookup.enable}")
     private boolean isPartyLookupEnabled;
 
     @Override
@@ -261,4 +260,18 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
         return transactionResultList;
     }
 
+    /** Settings from {@link BatchFlowProperties} (PHEE-547: these were {@code @Value} fields). */
+    @Autowired
+    void useBatchFlowProperties(BatchFlowProperties config) {
+        this.isPartyLookupEnabled = config.partylookup().enable();
+    }
+
+    /**
+     * From {@link ChannelProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useChannelPropertiesForInitSubBatchRoute(ChannelProperties channel) {
+        this.channelURL = channel.hostname();
+    }
 }

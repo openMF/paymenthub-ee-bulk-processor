@@ -1,7 +1,8 @@
 package org.mifos.processor.bulk.file.config;
 
 import com.azure.storage.blob.BlobClientBuilder;
-import org.springframework.beans.factory.annotation.Value;
+import org.mifos.processor.bulk.properties.AzureProperties;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -9,7 +10,6 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class AzureStorageConfig {
 
-    @Value("${cloud.azure.blob.connection-string}")
     String connectionString;
 
     @Bean
@@ -20,4 +20,12 @@ public class AzureStorageConfig {
         return client;
     }
 
+    /**
+     * From {@link AzureProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useAzurePropertiesForAzureStorageConfig(AzureProperties azure) {
+        this.connectionString = azure.connectionString();
+    }
 }

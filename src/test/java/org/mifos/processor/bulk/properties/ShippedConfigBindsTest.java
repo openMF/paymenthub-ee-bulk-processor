@@ -18,8 +18,9 @@ import org.springframework.context.annotation.Configuration;
  * replacement to the same promise, and they read the real application.yaml rather than a copy of it.
  *
  * <p>
- * Every field of these records is a string, so there is no number or boolean that an empty value could break: an empty
- * value is accepted, as it was before.
+ * These two records ({@code operations-app}, {@code identity-account-mapper}) accept an empty value, as before: their
+ * fields are {@code @NotNull}, not {@code @NotBlank}. The records for bulk-processor's other settings refuse an empty
+ * required value; {@link RequiredSettingsTest} covers them.
  * </p>
  */
 class ShippedConfigBindsTest {

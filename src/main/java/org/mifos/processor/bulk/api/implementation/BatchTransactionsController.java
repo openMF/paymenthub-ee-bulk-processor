@@ -33,6 +33,7 @@ import org.mifos.connector.common.interceptor.JWSUtil;
 import org.mifos.processor.bulk.api.definition.BatchTransactions;
 import org.mifos.processor.bulk.file.FileStorageService;
 import org.mifos.processor.bulk.format.RestRequestConvertor;
+import org.mifos.processor.bulk.properties.CallbackProperties;
 import org.mifos.processor.bulk.schema.BatchRequestDTO;
 import org.mifos.processor.bulk.schema.CamelApiResponse;
 import org.mifos.processor.bulk.schema.Transaction;
@@ -42,7 +43,6 @@ import org.mifos.processor.bulk.utility.Headers;
 import org.mifos.processor.bulk.utility.SpringWrapperUtil;
 import org.mifos.processor.bulk.utility.Tenants;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestController;
@@ -64,13 +64,8 @@ public class BatchTransactionsController implements BatchTransactions {
     @Autowired
     RestRequestConvertor restRequestConvertor;
 
-    @Value("#{'${tenants}'.split(',')}")
-    protected List<String> tenants;
-
-    @Value("${callback.allowed-hosts:}")
     private String allowedCallbackHosts;
 
-    @Value("${callback.block-local-addresses:true}")
     private boolean blockLocalCallbackAddresses;
 
     @Autowired
@@ -265,5 +260,15 @@ public class BatchTransactionsController implements BatchTransactions {
             return value != null ? value.toString() : null;
         }
         return null;
+    }
+
+    /**
+     * From {@link CallbackProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useCallbackPropertiesForBatchTransactionsController(CallbackProperties callback) {
+        this.allowedCallbackHosts = callback.allowedHosts();
+        this.blockLocalCallbackAddresses = callback.blockLocalAddresses();
     }
 }

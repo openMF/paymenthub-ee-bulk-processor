@@ -12,15 +12,14 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.TENANT_ID;
 import org.apache.camel.Exchange;
 import org.apache.camel.LoggingLevel;
 import org.apache.camel.ProducerTemplate;
+import org.mifos.processor.bulk.properties.BatchFlowProperties;
 import org.mifos.processor.bulk.schema.BatchDTO;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
 public class BatchAggregateRoute extends BaseRouteBuilder {
 
-    @Value("${config.completion-threshold-check.completion-threshold}")
     private int completionThreshold;
     @Autowired
     private ProducerTemplate producerTemplate;
@@ -94,4 +93,9 @@ public class BatchAggregateRoute extends BaseRouteBuilder {
         exchange.setProperty(ERROR_DESCRIPTION, description);
     }
 
+    /** Settings from {@link BatchFlowProperties} (PHEE-547: these were {@code @Value} fields). */
+    @Autowired
+    void useBatchFlowProperties(BatchFlowProperties config) {
+        this.completionThreshold = config.completionThresholdCheck().completionThreshold();
+    }
 }

@@ -1,39 +1,33 @@
 package org.mifos.processor.bulk.zeebe.worker;
 
-import org.springframework.beans.factory.annotation.Value;
+import org.mifos.processor.bulk.properties.BatchFlowProperties;
 import org.springframework.stereotype.Component;
 
+/** Which batch steps run, from {@link BatchFlowProperties} (PHEE-547: these were ten {@code @Value} fields). */
 @Component
 public class WorkerConfig {
 
-    @Value("${config.batchAggregate.enable}")
-    public boolean isBatchAggregateEnabled;
+    public final boolean isBatchAggregateEnabled;
+    public final boolean isPartyLookUpWorkerEnabled;
+    public final boolean isApprovalWorkerEnabled;
+    public final boolean isOrderingWorkerEnabled;
+    public final boolean isSplittingWorkerEnabled;
+    public final boolean isFormattingWorkerEnabled;
+    public final boolean isMergeBackWorkerEnabled;
+    public final boolean isCompletionThresholdCheckEnabled;
+    public final boolean isTransactionDeduplicationEnabled;
+    public final boolean isAuthorizationWorkerEnabled;
 
-    @Value("${config.partylookup.enable}")
-    public boolean isPartyLookUpWorkerEnabled;
-
-    @Value("${config.approval.enable}")
-    public boolean isApprovalWorkerEnabled;
-
-    @Value("${config.ordering.enable}")
-    public boolean isOrderingWorkerEnabled;
-
-    @Value("${config.splitting.enable}")
-    public boolean isSplittingWorkerEnabled;
-
-    @Value("${config.formatting.enable}")
-    public boolean isFormattingWorkerEnabled;
-
-    @Value("${config.mergeback.enable}")
-    public boolean isMergeBackWorkerEnabled;
-
-    @Value("${config.completion-threshold-check.enable}")
-    public boolean isCompletionThresholdCheckEnabled;
-
-    @Value("${config.deduplication.enabled}")
-    public boolean isTransactionDeduplicationEnabled;
-
-    @Value("${config.authorization.enabled}")
-    public boolean isAuthorizationWorkerEnabled;
-
+    public WorkerConfig(BatchFlowProperties config) {
+        this.isBatchAggregateEnabled = config.batchAggregate().enable();
+        this.isPartyLookUpWorkerEnabled = config.partylookup().enable();
+        this.isApprovalWorkerEnabled = config.approval().enable();
+        this.isOrderingWorkerEnabled = config.ordering().enable();
+        this.isSplittingWorkerEnabled = config.splitting().enable();
+        this.isFormattingWorkerEnabled = config.formatting().enable();
+        this.isMergeBackWorkerEnabled = config.mergeback().enable();
+        this.isCompletionThresholdCheckEnabled = config.completionThresholdCheck().enable();
+        this.isTransactionDeduplicationEnabled = config.deduplication().enabled();
+        this.isAuthorizationWorkerEnabled = config.authorization().enabled();
+    }
 }

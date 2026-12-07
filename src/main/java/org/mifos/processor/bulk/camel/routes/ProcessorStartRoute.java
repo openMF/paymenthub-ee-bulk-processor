@@ -47,6 +47,11 @@ import org.mifos.processor.bulk.camel.config.CamelProperties;
 import org.mifos.processor.bulk.config.BudgetAccountConfig;
 import org.mifos.processor.bulk.connectors.service.ProcessorStartRouteService;
 import org.mifos.processor.bulk.file.FileTransferService;
+import org.mifos.processor.bulk.properties.ApplicationProperties;
+import org.mifos.processor.bulk.properties.BatchFlowProperties;
+import org.mifos.processor.bulk.properties.CallbackProperties;
+import org.mifos.processor.bulk.properties.CsvProperties;
+import org.mifos.processor.bulk.properties.PollingApiProperties;
 import org.mifos.processor.bulk.properties.TenantImplementation;
 import org.mifos.processor.bulk.properties.TenantImplementationProperties;
 import org.mifos.processor.bulk.utility.PhaseUtils;
@@ -57,7 +62,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -75,31 +79,20 @@ public class ProcessorStartRoute extends BaseRouteBuilder {
     @Autowired
     protected WorkerConfig workerConfig;
 
-    @Value("${application.bucket-name}")
     private String bucketName;
 
-    @Value("${bpmn.flows.bulk-processor}")
-    private String workflowId;
-
-    @Value("${config.completion-threshold-check.completion-threshold}")
     private int completionThreshold;
 
-    @Value("${config.completion-threshold-check.max-retry}")
     private int maxThresholdCheckRetry;
 
-    @Value("${config.completion-threshold-check.delay}")
     private int thresholdCheckDelay;
 
-    @Value("${callback.max-retry}")
     private int maxCallbackRetry;
 
-    @Value("${pollingApi.timer}")
     private String pollApiTimer;
 
-    @Value("#{'${csv.columnNames}'.split(',')}")
     private List<String> columnNames;
 
-    @Value("${csv.size}")
     private int csvSize;
 
     private final Logger logger = LoggerFactory.getLogger(this.getClass());
@@ -353,5 +346,47 @@ public class ProcessorStartRoute extends BaseRouteBuilder {
         response.put("errorDescription", String.format("Query parameter ?type=%s not supported", type));
         response.put("developerMessage", "");
         return response;
+    }
+
+    /** Settings from {@link BatchFlowProperties} (PHEE-547: these were {@code @Value} fields). */
+    @Autowired
+    void useBatchFlowProperties(BatchFlowProperties config) {
+        this.completionThreshold = config.completionThresholdCheck().completionThreshold();
+        this.maxThresholdCheckRetry = config.completionThresholdCheck().maxRetry();
+        this.thresholdCheckDelay = config.completionThresholdCheck().delay();
+    }
+
+    /** From {@link ApplicationProperties} (PHEE-547: this was an {@code @Value} field). */
+    @Autowired
+    void useApplicationProperties(ApplicationProperties app) {
+        this.bucketName = app.bucketName();
+    }
+
+    /**
+     * From {@link CallbackProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useCallbackPropertiesForProcessorStartRoute(CallbackProperties callback) {
+        this.maxCallbackRetry = callback.maxRetry();
+    }
+
+    /**
+     * From {@link CsvProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useCsvPropertiesForProcessorStartRoute(CsvProperties csv) {
+        this.columnNames = csv.columnNames();
+        this.csvSize = csv.size();
+    }
+
+    /**
+     * From {@link PollingApiProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void usePollingApiPropertiesForProcessorStartRoute(PollingApiProperties pollingApi) {
+        this.pollApiTimer = pollingApi.timer();
     }
 }

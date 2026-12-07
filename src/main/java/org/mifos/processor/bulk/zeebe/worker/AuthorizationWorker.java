@@ -10,9 +10,10 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.util.StringUtils;
 import java.util.Map;
+import org.mifos.processor.bulk.properties.BatchAuthorizationProperties;
+import org.mifos.processor.bulk.properties.MockPaymentSchemaProperties;
 import org.mifos.processor.bulk.schema.AuthorizationRequest;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -24,13 +25,10 @@ import org.springframework.web.client.RestTemplate;
 @Component
 public class AuthorizationWorker extends BaseWorker {
 
-    @Value("${batch-authorization.callback-url}")
     private String callbackURLPath;
 
-    @Value("${mock-payment-schema.contactpoint}")
     private String mockPaymentSchemaContactPoint;
 
-    @Value("${mock-payment-schema.endpoints.authorization}")
     private String authorizationEndpoint;
 
     private static final String X_CLIENT_CORRELATION_ID = "X-Client-Correlation-ID";
@@ -95,5 +93,24 @@ public class AuthorizationWorker extends BaseWorker {
         ResponseEntity<String> responseEntity = restTemplate.exchange(endpoint, HttpMethod.POST, requestEntity, String.class);
         // Spring 6: getStatusCode() returns HttpStatusCode; convert to keep the HttpStatus signature
         return HttpStatus.valueOf(responseEntity.getStatusCode().value());
+    }
+
+    /**
+     * From {@link MockPaymentSchemaProperties} (PHEE-547: these were {@code @Value} fields). Named after the
+     * class, so a subclass's can't override it.
+     */
+    @Autowired
+    void useMockPaymentSchemaPropertiesForAuthorizationWorker(MockPaymentSchemaProperties mockPaymentSchema) {
+        this.mockPaymentSchemaContactPoint = mockPaymentSchema.contactpoint();
+        this.authorizationEndpoint = mockPaymentSchema.endpoints().authorization();
+    }
+
+    /**
+     * From {@link BatchAuthorizationProperties} (PHEE-547: these were {@code @Value} fields). Named after the
+     * class, so a subclass's can't override it.
+     */
+    @Autowired
+    void useBatchAuthorizationPropertiesForAuthorizationWorker(BatchAuthorizationProperties batchAuthorization) {
+        this.callbackURLPath = batchAuthorization.callbackUrl();
     }
 }

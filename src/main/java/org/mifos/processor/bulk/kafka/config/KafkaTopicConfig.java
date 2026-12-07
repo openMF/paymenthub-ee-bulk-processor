@@ -4,7 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
-import org.springframework.beans.factory.annotation.Value;
+import org.mifos.processor.bulk.properties.KafkaProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.KafkaAdmin;
@@ -12,14 +12,18 @@ import org.springframework.kafka.core.KafkaAdmin;
 @Configuration
 public class KafkaTopicConfig {
 
-    @Value(value = "${kafka.bootstrapAddress}")
-    private String bootstrapAddress;
+    private final String bootstrapAddress;
 
-    @Value(value = "${kafka.topic.gsma.name}")
-    private String gsmaTopicName;
+    private final String gsmaTopicName;
 
-    @Value(value = "${kafka.topic.slcb.name}")
-    private String slcbTopicName;
+    private final String slcbTopicName;
+
+    /** From {@link KafkaProperties} (PHEE-547: these were {@code @Value} fields). */
+    public KafkaTopicConfig(KafkaProperties kafka) {
+        this.bootstrapAddress = kafka.bootstrapAddress();
+        this.gsmaTopicName = kafka.topic().gsma().name();
+        this.slcbTopicName = kafka.topic().slcb().name();
+    }
 
     @Bean
     public KafkaAdmin kafkaAdmin() {

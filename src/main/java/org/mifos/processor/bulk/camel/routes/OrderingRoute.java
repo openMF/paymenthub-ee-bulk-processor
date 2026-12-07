@@ -10,14 +10,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.mifos.processor.bulk.properties.BatchFlowProperties;
 import org.mifos.processor.bulk.schema.Transaction;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
 public class OrderingRoute extends BaseRouteBuilder {
 
-    @Value("${config.ordering.field}")
     private String orderingField;
 
     @Override
@@ -79,5 +79,11 @@ public class OrderingRoute extends BaseRouteBuilder {
             case "batchid" -> transaction.getBatchId();
             default -> transaction.getPaymentMode();
         };
+    }
+
+    /** Settings from {@link BatchFlowProperties} (PHEE-547: these were {@code @Value} fields). */
+    @Autowired
+    void useBatchFlowProperties(BatchFlowProperties config) {
+        this.orderingField = config.ordering().field();
     }
 }

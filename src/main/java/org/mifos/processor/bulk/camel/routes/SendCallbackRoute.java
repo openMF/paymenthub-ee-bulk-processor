@@ -20,9 +20,10 @@ import java.util.Locale;
 import java.util.Set;
 import org.apache.camel.Exchange;
 import org.apache.camel.LoggingLevel;
+import org.mifos.processor.bulk.properties.CallbackProperties;
 import org.mifos.processor.bulk.schema.BatchCallbackDTO;
 import org.mifos.processor.bulk.utility.CallbackUrls;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -41,10 +42,8 @@ public class SendCallbackRoute extends BaseRouteBuilder {
     /** Exchange property: the message of a failed batch's callback. */
     public static final String FAILURE_MESSAGE = "failureCallbackMessage";
 
-    @Value("${callback.allowed-hosts:}")
     private String allowedHosts;
 
-    @Value("${callback.block-local-addresses:true}")
     private boolean blockLocalAddresses;
 
     @Override
@@ -192,4 +191,13 @@ public class SendCallbackRoute extends BaseRouteBuilder {
         exchange.setProperty(PHASES, phases);
     }
 
+    /**
+     * From {@link CallbackProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useCallbackPropertiesForSendCallbackRoute(CallbackProperties callback) {
+        this.allowedHosts = callback.allowedHosts();
+        this.blockLocalAddresses = callback.blockLocalAddresses();
+    }
 }

@@ -4,7 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
-import org.springframework.beans.factory.annotation.Value;
+import org.mifos.processor.bulk.properties.KafkaProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.annotation.EnableKafka;
@@ -16,8 +16,12 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 @Configuration
 public class KafkaConsumerConfig {
 
-    @Value(value = "${kafka.bootstrapAddress}")
-    private String bootstrapAddress;
+    private final String bootstrapAddress;
+
+    /** From {@link KafkaProperties} (PHEE-547: this was an {@code @Value} field). */
+    public KafkaConsumerConfig(KafkaProperties kafka) {
+        this.bootstrapAddress = kafka.bootstrapAddress();
+    }
 
     @Bean
     public ConsumerFactory<String, String> consumerFactory() {

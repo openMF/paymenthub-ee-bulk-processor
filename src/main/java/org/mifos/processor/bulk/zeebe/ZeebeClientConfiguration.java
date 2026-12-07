@@ -2,20 +2,18 @@ package org.mifos.processor.bulk.zeebe;
 
 import io.camunda.zeebe.client.ZeebeClient;
 import java.time.Duration;
-import org.springframework.beans.factory.annotation.Value;
+import org.mifos.processor.bulk.properties.ZeebeProperties;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class ZeebeClientConfiguration {
 
-    @Value("${zeebe.broker.contactpoint}")
     private String zeebeBrokerContactpoint;
 
-    @Value("${zeebe.client.max-execution-threads}")
     private int zeebeClientMaxThreads;
 
-    @Value("${zeebe.client.poll-interval}")
     private int zeebeClientPollInterval;
 
     @Bean
@@ -23,5 +21,16 @@ public class ZeebeClientConfiguration {
         return ZeebeClient.newClientBuilder().gatewayAddress(zeebeBrokerContactpoint).usePlaintext()
                 .defaultJobPollInterval(Duration.ofMillis(zeebeClientPollInterval)).defaultJobWorkerMaxJobsActive(2000)
                 .numJobWorkerExecutionThreads(zeebeClientMaxThreads).build();
+    }
+
+    /**
+     * From {@link ZeebeProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useZeebePropertiesForZeebeClientConfiguration(ZeebeProperties zeebe) {
+        this.zeebeBrokerContactpoint = zeebe.broker().contactpoint();
+        this.zeebeClientMaxThreads = zeebe.client().maxExecutionThreads();
+        this.zeebeClientPollInterval = zeebe.client().pollInterval();
     }
 }

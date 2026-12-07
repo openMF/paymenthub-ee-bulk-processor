@@ -45,6 +45,9 @@ import org.mifos.processor.bulk.config.BudgetAccountConfig;
 import org.mifos.processor.bulk.config.Program;
 import org.mifos.processor.bulk.config.RegisteringInstitutionConfig;
 import org.mifos.processor.bulk.file.FileTransferService;
+import org.mifos.processor.bulk.properties.ApplicationProperties;
+import org.mifos.processor.bulk.properties.CsvProperties;
+import org.mifos.processor.bulk.properties.PollingApiProperties;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.mifos.processor.bulk.utility.PhaseUtils;
 import org.mifos.processor.bulk.zeebe.ZeebeProcessStarter;
@@ -52,7 +55,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -80,16 +82,12 @@ public class ProcessorStartRouteService {
     @Autowired
     private BudgetAccountConfig budgetAccountConfig;
 
-    @Value("${application.bucket-name}")
     private String bucketName;
 
-    @Value("${csv.size}")
     private int csvSize;
 
-    @Value("${pollingApi.path}")
     private String pollApiPath;
 
-    @Value("${pollingApi.timer}")
     private String pollApiTimer;
 
     public void validateFileSyncResponse(Exchange exchange) throws IOException {
@@ -301,5 +299,30 @@ public class ProcessorStartRouteService {
         }
 
         exchange.getIn().setBody(response.toString());
+    }
+
+    /** From {@link ApplicationProperties} (PHEE-547: this was an {@code @Value} field). */
+    @Autowired
+    void useApplicationProperties(ApplicationProperties app) {
+        this.bucketName = app.bucketName();
+    }
+
+    /**
+     * From {@link CsvProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useCsvPropertiesForProcessorStartRouteService(CsvProperties csv) {
+        this.csvSize = csv.size();
+    }
+
+    /**
+     * From {@link PollingApiProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void usePollingApiPropertiesForProcessorStartRouteService(PollingApiProperties pollingApi) {
+        this.pollApiPath = pollingApi.path();
+        this.pollApiTimer = pollingApi.timer();
     }
 }

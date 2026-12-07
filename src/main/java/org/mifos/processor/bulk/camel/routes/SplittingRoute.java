@@ -33,20 +33,18 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.camel.LoggingLevel;
+import org.mifos.processor.bulk.properties.BatchFlowProperties;
 import org.mifos.processor.bulk.schema.SubBatchEntity;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
 public class SplittingRoute extends BaseRouteBuilder {
 
-    @Value("${config.splitting.sub-batch-size}")
     private int subBatchSize;
     @Autowired
     private CsvMapper csvMapper;
-    @Value("${config.partylookup.enable}")
     private boolean isPartyLookupEnabled;
 
     @Override
@@ -250,5 +248,12 @@ public class SplittingRoute extends BaseRouteBuilder {
             subBatches.add(subBatch);
         }
         return subBatches;
+    }
+
+    /** Settings from {@link BatchFlowProperties} (PHEE-547: these were {@code @Value} fields). */
+    @Autowired
+    void useBatchFlowProperties(BatchFlowProperties config) {
+        this.subBatchSize = config.splitting().subBatchSize();
+        this.isPartyLookupEnabled = config.partylookup().enable();
     }
 }
