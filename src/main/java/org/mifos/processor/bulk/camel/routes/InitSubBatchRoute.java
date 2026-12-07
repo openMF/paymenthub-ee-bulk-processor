@@ -3,12 +3,14 @@ package org.mifos.processor.bulk.camel.routes;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.BATCH_ID_HEADER;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.EXTERNAL_ENDPOINT;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.EXTERNAL_ENDPOINT_FAILED;
+import static org.mifos.processor.bulk.camel.config.CamelProperties.HANDED_OFF;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_CLIENT_CORRELATION_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_REGISTERING_INSTITUTE_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.IS_PAYMENT_MODE_VALID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.LOCAL_FILE_PATH;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.OVERRIDE_HEADER;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.PAYMENT_MODE_TYPE;
+import static org.mifos.processor.bulk.camel.config.CamelProperties.REQUEST_MODE;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.RESULT_TRANSACTION_LIST;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.SERVER_FILE_NAME;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.SUB_BATCH_ENTITY;
@@ -27,6 +29,7 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.ONGOING_AMOUNT;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PARTY_LOOKUP_FAILED;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PAYEE_DFSP_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PAYMENT_MODE;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PROGRAM_BATCH_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PURPOSE;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.REQUEST_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.RESULT_FILE;
@@ -70,6 +73,13 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
     @Autowired
     private ExternalApiPayloadConfig externalApiPayloadConfig;
 
+    /**
+     * The mode whose request and endpoint pay a handed-off crediting batch's rows (PHEE-486): channel's transfer
+     * request, which runs this tenant's payer flow. Each row keeps its own mode in the request's {@code paymentMode}
+     * extension, so the flow pays a CLOSEDLOOP row on-us only.
+     */
+    static final String HANDED_OFF_REQUEST_MODE = "MOJALOOP";
+
     private String channelURL;
 
     private boolean isPartyLookupEnabled;
@@ -104,6 +114,7 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
 
                     exchange.setProperty(ZEEBE_VARIABLE, variables);
                     exchange.setProperty(PAYMENT_MODE, transactionList.get(0).getPaymentMode());
+                    exchange.setProperty(HANDED_OFF, isHandedOff(variables));
 
                 }).to("direct:start-workflow-step2");
 
@@ -124,7 +135,6 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                     String tenantName = exchange.getProperty(TENANT_NAME, String.class);
                     Map<String, Object> variables = exchange.getProperty(ZEEBE_VARIABLE, Map.class);
                     variables.put(PAYMENT_MODE, paymentMode);
-                    variables.put(DEBULKINGDFSPID, mapping.getDebulkingDfspid() == null ? tenantName : mapping.getDebulkingDfspid());
                     // Only files split by party lookup (SplittingRoute, batchAccountLookup) are named
                     // <uuid>_sub-batch-<payeeDfspId>.csv; count-split files are <uuid>_sub-batch-<n>.csv, where the
                     // same regex would yield "1", "2", ... as the payee DFSP id.
@@ -143,6 +153,8 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                             variables.put(PAYEE_DFSP_ID, payeeDfspId);
                         }
                     }
+                    variables.put(DEBULKINGDFSPID, handOffTenant(splitByPartyLookup ? (String) variables.get(PAYEE_DFSP_ID) : null,
+                            mapping.getDebulkingDfspid(), tenantName));
                     zeebeProcessStarter.startZeebeWorkflow(
                             Utils.getBulkConnectorBpmnName(mapping.getEndpoint(), mapping.getId().toLowerCase(), tenantName), variables);
                     exchange.setProperty(INIT_SUB_BATCH_FAILED, false);
@@ -156,7 +168,11 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                     Transaction transaction = transactionList.get(index);
 
                     exchange.setProperty(REQUEST_ID, transaction.getRequestId());
-                    exchange.setProperty(PAYEE_DFSP_ID, transaction.getPayeeDfspId());
+                    // a handed-off crediting batch pays its bank's own customers (PHEE-486)
+                    exchange.setProperty(PAYEE_DFSP_ID,
+                            Boolean.TRUE.equals(exchange.getProperty(HANDED_OFF, Boolean.class))
+                                    ? exchange.getProperty(TENANT_NAME, String.class)
+                                    : transaction.getPayeeDfspId());
                     logger.info("REQUEST_ID: {}", transaction.getRequestId());
                     exchange.setProperty(TRANSACTION_LIST_ELEMENT, transaction);
                 }).setHeader("Platform-TenantId", exchangeProperty(TENANT_NAME))
@@ -166,7 +182,7 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
 
         from("direct:dynamic-payload-setter").id("direct:runtime-payload-test").log("Starting route direct:runtime-payload-test")
                 .process(exchange -> {
-                    String mode = exchange.getProperty(PAYMENT_MODE, String.class);
+                    String mode = requestMode(exchange);
                     Function<Exchange, String> localPayloadVariable = externalApiPayloadConfig.getApiPayloadSetter(mode);
                     logger.info("MODE FOR API CALL : {}", mode);
                     logger.info("localPayloadVariable: {}", localPayloadVariable);
@@ -204,7 +220,7 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                 }).to("direct:update-result-file").to("direct:upload-file");
 
         from("direct:external-api-call").id("direct:external-api-call").log("Starting route direct:external-api-call").process(exchange -> {
-            String paymentMode = exchange.getProperty(PAYMENT_MODE, String.class);
+            String paymentMode = requestMode(exchange);
             PaymentModeMapping mapping = paymentModeConfiguration.getByMode(paymentMode);
             if (mapping == null) {
                 exchange.setProperty(EXTERNAL_ENDPOINT_FAILED, true);
@@ -239,11 +255,54 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                     PaymentModeMapping mapping = paymentModeConfiguration.getByMode(paymentMde);
                     if (mapping == null) {
                         exchange.setProperty(IS_PAYMENT_MODE_VALID, false);
+                    } else if (mapping.getType() == PaymentModeType.BULK
+                            && Boolean.TRUE.equals(exchange.getProperty(HANDED_OFF, Boolean.class))) {
+                        // a crediting batch handed to this tenant to pay (PHEE-486): its rows are paid here, each
+                        // through
+                        // this tenant's payer flow, never handed off again
+                        PaymentModeMapping request = paymentModeConfiguration.getByMode(HANDED_OFF_REQUEST_MODE);
+                        if (request == null || request.getType() != PaymentModeType.PAYMENT) {
+                            logger.error("Can't pay handed-off {} batch {}: payment mode {} isn't configured as a PAYMENT mode", paymentMde,
+                                    exchange.getProperty(BATCH_ID), HANDED_OFF_REQUEST_MODE);
+                            exchange.setProperty(IS_PAYMENT_MODE_VALID, false);
+                        } else {
+                            exchange.setProperty(IS_PAYMENT_MODE_VALID, true);
+                            exchange.setProperty(PAYMENT_MODE_TYPE, PaymentModeType.PAYMENT);
+                            exchange.setProperty(REQUEST_MODE, HANDED_OFF_REQUEST_MODE);
+                        }
                     } else {
                         exchange.setProperty(IS_PAYMENT_MODE_VALID, true);
                         exchange.setProperty(PAYMENT_MODE_TYPE, mapping.getType());
+                        exchange.setProperty(REQUEST_MODE, paymentMde);
                     }
                 });
+    }
+
+    /**
+     * The mode whose request and endpoint the rows are sent with: set by direct:validate-payment-mode, else the rows'
+     * own.
+     */
+    static String requestMode(Exchange exchange) {
+        String requestMode = exchange.getProperty(REQUEST_MODE, String.class);
+        return requestMode == null ? exchange.getProperty(PAYMENT_MODE, String.class) : requestMode;
+    }
+
+    /** True for a crediting batch handed to this tenant to pay: its intake carried {@code X-Program-Batch-ID}. */
+    static boolean isHandedOff(Map<String, Object> variables) {
+        Object programBatchId = variables.get(PROGRAM_BATCH_ID);
+        return programBatchId != null && !programBatchId.toString().isBlank();
+    }
+
+    /**
+     * The tenant a BULK sub-batch is handed to (PHEE-486): its payee bank when the split was by payee bank, else the
+     * mode's configured {@code debulking-dfspid}, else this tenant. It was always the configured one, so every
+     * crediting batch went to the same tenant whatever bank its payees were at.
+     */
+    static String handOffTenant(String payeeBank, String configured, String tenant) {
+        if (payeeBank != null && !payeeBank.isBlank()) {
+            return payeeBank;
+        }
+        return configured == null ? tenant : configured;
     }
 
     // update Transactions status to failed

@@ -1,6 +1,7 @@
 package org.mifos.processor.bulk.api.implementation;
 
 import static org.mifos.processor.bulk.camel.config.CamelProperties.CALLBACK;
+import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PROGRAM_BATCH_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PROGRAM_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_REGISTERING_INSTITUTE_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.PAYEE_DFSP_ID;
@@ -78,12 +79,12 @@ public class BatchTransactionsController implements BatchTransactions {
     @Override
     public String batchTransactions(HttpServletRequest httpServletRequest, HttpServletResponse httpServletResponse, String requestId,
             String fileName, String purpose, String type, String tenant, String registeringInstitutionId, String programId,
-            String callbackUrl, String payeeDfspId) {
+            String callbackUrl, String payeeDfspId, String programBatchId) {
 
         Headers.HeaderBuilder headerBuilder = new Headers.HeaderBuilder().addHeader(HEADER_CLIENT_CORRELATION_ID, requestId)
                 .addHeader(PURPOSE, purpose).addHeader(HEADER_TYPE, type).addHeader(HEADER_PLATFORM_TENANT_ID, tenant)
                 .addHeader(HEADER_REGISTERING_INSTITUTE_ID, registeringInstitutionId).addHeader(HEADER_PROGRAM_ID, programId)
-                .addHeader(CALLBACK, callbackUrl).addHeader(PAYEE_DFSP_ID, payeeDfspId);
+                .addHeader(CALLBACK, callbackUrl).addHeader(PAYEE_DFSP_ID, payeeDfspId).addHeader(HEADER_PROGRAM_BATCH_ID, programBatchId);
 
         // the tenant names which workflows run and whose accounts pay: an unknown one ran another tenant's flow, or
         // failed later without naming the header (PHEE-515)

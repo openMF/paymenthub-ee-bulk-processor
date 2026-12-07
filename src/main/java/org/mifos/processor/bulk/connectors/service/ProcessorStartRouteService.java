@@ -4,6 +4,7 @@ import static org.mifos.processor.bulk.camel.config.CamelProperties.BATCH_REQUES
 import static org.mifos.processor.bulk.camel.config.CamelProperties.CONTENT_TYPE;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_CLIENT_CORRELATION_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PLATFORM_TENANT_ID;
+import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PROGRAM_BATCH_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PROGRAM_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_REGISTERING_INSTITUTE_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.IS_UPDATED;
@@ -24,6 +25,7 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PAYER_IDENTIFIER_TYP
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PAYER_IDENTIFIER_VALUE;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PHASES;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PHASE_COUNT;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PROGRAM_BATCH_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PROGRAM_NAME;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PURPOSE;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.REQUEST_ID;
@@ -154,6 +156,7 @@ public class ProcessorStartRouteService {
         exchange.setProperty(REGISTERING_INSTITUTE_ID, registeringInstitutionId);
         exchange.setProperty(PROGRAM_ID, programId);
         exchange.setProperty(CALLBACK, callbackUrl);
+        exchange.setProperty(PROGRAM_BATCH_ID, exchange.getIn().getHeader(HEADER_PROGRAM_BATCH_ID, String.class));
     }
 
     public void startBatchProcessRaw(Exchange exchange) {
@@ -270,6 +273,8 @@ public class ProcessorStartRouteService {
         variables.put(REGISTERING_INSTITUTE_ID, exchange.getProperty(REGISTERING_INSTITUTE_ID));
         variables.put(IS_FILE_VALID, true);
         variables.put(PAYEE_DFSP_ID, payeeDfspId);
+        // set on a crediting batch handed to this tenant to pay, which init-sub-batch then pays here (PHEE-486)
+        variables.put(PROGRAM_BATCH_ID, exchange.getProperty(PROGRAM_BATCH_ID));
         // the batch's exact total, so the authorization step has an amount when no party lookup ran (PHEE-531)
         Object totalAmount = exchange.getProperty(TOTAL_AMOUNT);
         if (totalAmount != null) {
