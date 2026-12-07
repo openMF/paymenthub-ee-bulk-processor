@@ -135,4 +135,91 @@ class SendCallbackRouteTest {
         exchange.setProperty(PHASES, new ArrayList<>(List.of(50, 100)));
         return camel.createProducerTemplate().send(RouteId.SEND_CALLBACK.getValue(), exchange);
     }
+
+    // PHEE-512: a failed batch's callback
+
+    private Exchange sendFailure(String callbackUrl) {
+        Exchange exchange = new DefaultExchange(camel);
+        exchange.setProperty(CALLBACK, callbackUrl);
+        exchange.setProperty(BATCH_ID, "b1");
+        exchange.setProperty(CLIENT_CORRELATION_ID, "c1");
+        exchange.setProperty(SendCallbackRoute.FAILURE_MESSAGE, "The batch failed: BATCH_ACCOUNT_LOOKUP_FAILED - account-mapper down");
+        return camel.createProducerTemplate().send(RouteId.SEND_FAILURE_CALLBACK.getValue(), exchange);
+    }
+
+    @Test
+    void aFailedBatchsCallbackSaysWhy() {
+        Exchange exchange = sendFailure("http://127.0.0.1:" + server.getAddress().getPort() + "/batches/c1/callback");
+
+        assertThat(received).hasSize(1);
+        assertThat(received.get(0)).startsWith("POST /batches/c1/callback ").contains("\"batchId\":\"b1\"")
+                .contains("The batch failed: BATCH_ACCOUNT_LOOKUP_FAILED - account-mapper down");
+        assertThat(exchange.getProperty(CALLBACK_SUCCESS, Boolean.class)).isTrue();
+    }
+
+    @Test
+    void aFailedBatchsCallbackIsCheckedLikeAnyOther() {
+        Exchange exchange = sendFailure("direct:internal-route");
+
+        assertThat(directCalls).hasValue(0);
+        assertThat(exchange.getProperty(CALLBACK_SUCCESS, Boolean.class)).isFalse();
+        assertThat(exchange.getProperty(ERROR_DESCRIPTION, String.class)).startsWith("Callback not sent: ");
+    }
+
+    @Test
+    void aFailedBatchsCallbackThatIsRefusedSaysSo() {
+        status = 500;
+        Exchange exchange = sendFailure("http://127.0.0.1:" + server.getAddress().getPort() + "/cb");
+
+        assertThat(exchange.getProperty(CALLBACK_SUCCESS, Boolean.class)).isFalse();
+        assertThat(exchange.getProperty(ERROR_DESCRIPTION, String.class)).isEqualTo("Callback answered HTTP 500");
+    }
+
+    @Test
+    void aFailureCallbackToATargetThatNeverAnswersTimesOut() throws Exception {
+        // the timeouts are read when the route is built: a context of its own, with a short one
+        SendCallbackRoute quick = new SendCallbackRoute();
+        quick.objectMapper = new ObjectMapper();
+        ReflectionTestUtils.setField(quick, "allowedHosts", "");
+        ReflectionTestUtils.setField(quick, "blockLocalAddresses", false);
+        quick.failureResponseTimeoutMs = 500;
+        CamelContext quickCamel = new DefaultCamelContext();
+        quickCamel.addRoutes(quick);
+        quickCamel.start();
+        HttpServer silent = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        silent.createContext("/", exchange -> {
+            try {
+                Thread.sleep(5_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        silent.start();
+        try {
+            long start = System.nanoTime();
+            Exchange exchange = new DefaultExchange(quickCamel);
+            exchange.setProperty(CALLBACK, "http://127.0.0.1:" + silent.getAddress().getPort() + "/cb");
+            exchange.setProperty(BATCH_ID, "b1");
+            exchange.setProperty(SendCallbackRoute.FAILURE_MESSAGE, "The batch failed");
+            exchange = quickCamel.createProducerTemplate().send(RouteId.SEND_FAILURE_CALLBACK.getValue(), exchange);
+
+            assertThat(java.time.Duration.ofNanos(System.nanoTime() - start)).isLessThan(java.time.Duration.ofSeconds(4));
+            assertThat(exchange.getProperty(CALLBACK_SUCCESS, Boolean.class)).isNotEqualTo(Boolean.TRUE);
+        } finally {
+            silent.stop(0);
+            quickCamel.stop();
+        }
+    }
+
+    @Test
+    void aFailureCallbackToAClosedPortIsNotDelivered() throws Exception {
+        int closed;
+        try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
+            closed = socket.getLocalPort();
+        }
+        Exchange exchange = sendFailure("http://127.0.0.1:" + closed + "/cb");
+
+        assertThat(exchange.getProperty(CALLBACK_SUCCESS, Boolean.class)).isNotEqualTo(Boolean.TRUE);
+    }
 }
