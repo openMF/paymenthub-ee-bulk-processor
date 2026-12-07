@@ -12,8 +12,8 @@ import java.util.TreeSet;
 
 /**
  * Checks a batch file's currencies at intake. A batch holds one currency: its totals only mean something in one, and
- * the operations database stores one per batch, as a three-letter code (PHEE-529). Every row must have a valid
- * ISO 4217 currency, and they must all be the same one (compared ignoring case).
+ * the operations database stores one per batch, as a three-letter code (PHEE-529). Every row must have a valid ISO 4217
+ * currency, and they must all be the same one (compared ignoring case).
  *
  * <p>
  * It also reads every row with a CSV parser, so a row that doesn't parse (an unquoted comma, an unterminated quote) is
