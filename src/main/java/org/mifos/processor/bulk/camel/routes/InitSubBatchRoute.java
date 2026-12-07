@@ -37,7 +37,9 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.TOTAL_AMOUNT;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -52,6 +54,7 @@ import org.mifos.processor.bulk.properties.ChannelProperties;
 import org.mifos.processor.bulk.schema.SubBatchEntity;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.mifos.processor.bulk.schema.TransactionResult;
+import org.mifos.processor.bulk.utility.Tenants;
 import org.mifos.processor.bulk.utility.Utils;
 import org.mifos.processor.bulk.zeebe.BpmnConfig;
 import org.mifos.processor.bulk.zeebe.ZeebeProcessStarter;
@@ -79,6 +82,15 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
      * extension, so the flow pays a CLOSEDLOOP row on-us only.
      */
     static final String HANDED_OFF_REQUEST_MODE = "MOJALOOP";
+
+    /**
+     * BULK modes a paying bank pays itself when the batch is handed to it: only these. Another BULK mode with
+     * {@code X-Program-Batch-ID} is handled as its configuration says (PHEE-486).
+     */
+    static final Set<String> ON_US_ONLY_MODES = Set.of("CLOSEDLOOP");
+
+    @Autowired
+    private Tenants configuredTenants;
 
     private String channelURL;
 
@@ -153,8 +165,14 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                             variables.put(PAYEE_DFSP_ID, payeeDfspId);
                         }
                     }
-                    variables.put(DEBULKINGDFSPID, handOffTenant(splitByPartyLookup ? (String) variables.get(PAYEE_DFSP_ID) : null,
-                            mapping.getDebulkingDfspid(), tenantName));
+                    String payeeBank = splitByPartyLookup ? (String) variables.get(PAYEE_DFSP_ID) : null;
+                    String handOffTo = handOffTenant(payeeBank, mapping.getDebulkingDfspid(), tenantName, configuredTenants);
+                    if (payeeBank != null && !payeeBank.equals(handOffTo)) {
+                        logger.warn(
+                                "Payee bank {} is not a tenant of this Payment Hub: its crediting batch goes to {}, which refuses each row",
+                                payeeBank, handOffTo);
+                    }
+                    variables.put(DEBULKINGDFSPID, handOffTo);
                     zeebeProcessStarter.startZeebeWorkflow(
                             Utils.getBulkConnectorBpmnName(mapping.getEndpoint(), mapping.getId().toLowerCase(), tenantName), variables);
                     exchange.setProperty(INIT_SUB_BATCH_FAILED, false);
@@ -255,11 +273,10 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                     PaymentModeMapping mapping = paymentModeConfiguration.getByMode(paymentMde);
                     if (mapping == null) {
                         exchange.setProperty(IS_PAYMENT_MODE_VALID, false);
-                    } else if (mapping.getType() == PaymentModeType.BULK
+                    } else if (mapping.getType() == PaymentModeType.BULK && isOnUsOnly(paymentMde)
                             && Boolean.TRUE.equals(exchange.getProperty(HANDED_OFF, Boolean.class))) {
-                        // a crediting batch handed to this tenant to pay (PHEE-486): its rows are paid here, each
-                        // through
-                        // this tenant's payer flow, never handed off again
+                        // a crediting batch handed to this tenant to pay (PHEE-486): its rows are paid here,
+                        // each through this tenant's payer flow, never handed off again
                         PaymentModeMapping request = paymentModeConfiguration.getByMode(HANDED_OFF_REQUEST_MODE);
                         if (request == null || request.getType() != PaymentModeType.PAYMENT) {
                             logger.error("Can't pay handed-off {} batch {}: payment mode {} isn't configured as a PAYMENT mode", paymentMde,
@@ -293,13 +310,20 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
         return programBatchId != null && !programBatchId.toString().isBlank();
     }
 
+    /** True for a mode a paying bank pays only on-us, itself, when the batch is handed to it. */
+    static boolean isOnUsOnly(String paymentMode) {
+        return paymentMode != null && ON_US_ONLY_MODES.contains(paymentMode.trim().toUpperCase(Locale.ROOT));
+    }
+
     /**
-     * The tenant a BULK sub-batch is handed to (PHEE-486): its payee bank when the split was by payee bank, else the
-     * mode's configured {@code debulking-dfspid}, else this tenant. It was always the configured one, so every
-     * crediting batch went to the same tenant whatever bank its payees were at.
+     * The tenant a BULK sub-batch is handed to (PHEE-486): its payee bank when the split was by payee bank and that
+     * bank is a tenant here, else the mode's configured {@code debulking-dfspid}, else this tenant. It was always the
+     * configured one, so every crediting batch went to the same tenant whatever bank its payees were at. A payee bank
+     * that isn't a tenant here would refuse the hand-off as a whole; at the fallback tenant each row is refused with
+     * its reason instead (the payee isn't its customer, and a CLOSEDLOOP row never goes off-us).
      */
-    static String handOffTenant(String payeeBank, String configured, String tenant) {
-        if (payeeBank != null && !payeeBank.isBlank()) {
+    static String handOffTenant(String payeeBank, String configured, String tenant, Tenants tenants) {
+        if (payeeBank != null && !payeeBank.isBlank() && tenants.isConfigured(payeeBank)) {
             return payeeBank;
         }
         return configured == null ? tenant : configured;
