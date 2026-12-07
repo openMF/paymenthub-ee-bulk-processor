@@ -17,12 +17,14 @@ import com.fasterxml.jackson.dataformat.csv.CsvSchema;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.Exchange;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.mifos.processor.bulk.schema.TransactionResult;
+import org.mifos.processor.bulk.utility.Amounts;
 import org.mifos.processor.bulk.utility.CsvWriter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -35,9 +37,8 @@ public class FileProcessingRouteService {
     private CsvMapper csvMapper;
 
     public void getTxnArray(Exchange exchange) throws IOException {
-        Double totalAmount = 0.0;
-        Long failedAmount = 0L;
-        Long completedAmount = 0L;
+        BigDecimal failedAmount = BigDecimal.ZERO;
+        BigDecimal completedAmount = BigDecimal.ZERO;
         String filename = exchange.getProperty(LOCAL_FILE_PATH, String.class);
         log.debug("Local file path: {}", filename);
         CsvSchema schema = CsvSchema.emptySchema().withHeader();
@@ -47,10 +48,10 @@ public class FileProcessingRouteService {
         while (readValues.hasNext()) {
             Transaction current = readValues.next();
             transactionList.add(current);
-            totalAmount += Double.parseDouble(current.getAmount());
         }
         reader.close();
         exchange.setProperty(TRANSACTION_LIST, transactionList);
+        BigDecimal totalAmount = Amounts.sum(transactionList);
         exchange.setProperty(TRANSACTION_LIST_LENGTH, transactionList.size());
         exchange.setProperty(TOTAL_AMOUNT, totalAmount);
         exchange.setProperty(ONGOING_AMOUNT, totalAmount);

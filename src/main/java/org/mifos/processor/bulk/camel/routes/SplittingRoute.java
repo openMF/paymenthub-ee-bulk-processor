@@ -24,6 +24,7 @@ import com.fasterxml.jackson.dataformat.csv.CsvSchema;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -36,6 +37,7 @@ import org.apache.camel.LoggingLevel;
 import org.mifos.processor.bulk.properties.BatchFlowProperties;
 import org.mifos.processor.bulk.schema.SubBatchEntity;
 import org.mifos.processor.bulk.schema.Transaction;
+import org.mifos.processor.bulk.utility.Amounts;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -180,7 +182,7 @@ public class SplittingRoute extends BaseRouteBuilder {
                         return;
                     }
 
-                    Long totalAmount = getTotalAmount(transactionList);
+                    BigDecimal totalAmount = Amounts.sum(transactionList);
 
                     SubBatchEntity subBatchEntity = getDefaultSubBatchEntity();
                     subBatchEntity.setBatchId((String) zeebeVariables.get(BATCH_ID));
@@ -210,14 +212,6 @@ public class SplittingRoute extends BaseRouteBuilder {
         SubBatchEntity subBatchEntity = new SubBatchEntity();
         subBatchEntity.setAllEmptyAmount();
         return subBatchEntity;
-    }
-
-    private long getTotalAmount(List<Transaction> transactionList) {
-        long totalAmount = 0L;
-        for (Transaction transaction : transactionList) {
-            totalAmount += Long.parseLong(transaction.getAmount());
-        }
-        return totalAmount;
     }
 
     /** Rows with no payee DFSP. Read back from the CSV, a missing DFSP is "" rather than null. */

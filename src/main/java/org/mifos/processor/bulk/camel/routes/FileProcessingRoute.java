@@ -16,10 +16,12 @@ import com.fasterxml.jackson.dataformat.csv.CsvMapper;
 import com.fasterxml.jackson.dataformat.csv.CsvSchema;
 import java.io.File;
 import java.io.FileReader;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.mifos.processor.bulk.schema.TransactionResult;
+import org.mifos.processor.bulk.utility.Amounts;
 import org.mifos.processor.bulk.utility.CsvWriter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -40,9 +42,8 @@ public class FileProcessingRoute extends BaseRouteBuilder {
          */
         from("direct:get-transaction-array").id("direct:get-transaction-array").log("Starting route direct:get-transaction-array")
                 .process(exchange -> {
-                    Double totalAmount = 0.0;
-                    Long failedAmount = 0L;
-                    Long completedAmount = 0L;
+                    BigDecimal failedAmount = BigDecimal.ZERO;
+                    BigDecimal completedAmount = BigDecimal.ZERO;
                     String filename = exchange.getProperty(LOCAL_FILE_PATH, String.class);
                     log.debug("Local file path: {}", filename);
                     CsvSchema schema = CsvSchema.emptySchema().withHeader();
@@ -53,10 +54,10 @@ public class FileProcessingRoute extends BaseRouteBuilder {
                     while (readValues.hasNext()) {
                         Transaction current = readValues.next();
                         transactionList.add(current);
-                        totalAmount += Double.parseDouble(current.getAmount());
                     }
                     reader.close();
                     exchange.setProperty(TRANSACTION_LIST, transactionList);
+                    BigDecimal totalAmount = Amounts.sum(transactionList);
                     exchange.setProperty(TRANSACTION_LIST_LENGTH, transactionList.size());
                     exchange.setProperty(TOTAL_AMOUNT, totalAmount);
                     exchange.setProperty(ONGOING_AMOUNT, totalAmount); // initially ongoing amount is same as total
