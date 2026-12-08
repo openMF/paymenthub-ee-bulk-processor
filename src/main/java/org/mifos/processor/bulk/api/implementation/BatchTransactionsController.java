@@ -41,6 +41,7 @@ import org.mifos.processor.bulk.schema.CamelApiResponse;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.mifos.processor.bulk.utility.CallbackUrls;
 import org.mifos.processor.bulk.utility.CsvWriter;
+import org.mifos.processor.bulk.utility.HandOffIntakes;
 import org.mifos.processor.bulk.utility.Headers;
 import org.mifos.processor.bulk.utility.SpringWrapperUtil;
 import org.mifos.processor.bulk.utility.Tenants;
@@ -72,6 +73,9 @@ public class BatchTransactionsController implements BatchTransactions {
 
     @Autowired
     private Tenants configuredTenants;
+
+    @Autowired
+    private HandOffIntakes handOffIntakes;
 
     @Autowired
     private CsvMapper csvMapper;
@@ -132,11 +136,13 @@ public class BatchTransactionsController implements BatchTransactions {
                 return getErrorResponse("No file data", "No file was uploaded with the request", HttpServletResponse.SC_BAD_REQUEST);
             }
 
-            String localFileName = fileStorageService.save(multipartFile);
-            Headers headers = headerBuilder.addHeader(FILE_NAME, localFileName).build();
-            log.info("Headers passed: {}", headers.getHeaders());
-
-            CamelApiResponse response = sendRequestToCamel(headers);
+            // a hand-off retried by the programme bank gets the crediting batch it started, not a second one (PHEE-486)
+            CamelApiResponse response = handOffIntakes.once(HandOffIntakes.keyOf(tenant, programBatchId, requestId), () -> {
+                String localFileName = fileStorageService.save(multipartFile);
+                Headers headers = headerBuilder.addHeader(FILE_NAME, localFileName).build();
+                log.info("Headers passed: {}", headers.getHeaders());
+                return sendRequestToCamel(headers);
+            });
             httpServletResponse.setStatus(response.getStatus());
             return response.getBody();
         } else {

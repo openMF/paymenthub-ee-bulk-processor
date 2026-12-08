@@ -5,6 +5,7 @@ import static org.mifos.processor.bulk.camel.config.CamelProperties.EXTERNAL_END
 import static org.mifos.processor.bulk.camel.config.CamelProperties.EXTERNAL_ENDPOINT_FAILED;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HANDED_OFF;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_CLIENT_CORRELATION_ID;
+import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_PROGRAM_BATCH_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.HEADER_REGISTERING_INSTITUTE_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.IS_PAYMENT_MODE_VALID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.LOCAL_FILE_PATH;
@@ -127,6 +128,7 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                     exchange.setProperty(ZEEBE_VARIABLE, variables);
                     exchange.setProperty(PAYMENT_MODE, transactionList.get(0).getPaymentMode());
                     exchange.setProperty(HANDED_OFF, isHandedOff(variables));
+                    exchange.setProperty(PROGRAM_BATCH_ID, isHandedOff(variables) ? variables.get(PROGRAM_BATCH_ID).toString() : null);
 
                 }).to("direct:start-workflow-step2");
 
@@ -264,7 +266,7 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                 .setHeader(BATCH_ID_HEADER, simple("${exchangeProperty." + BATCH_ID + "}")).endChoice()
                 .setHeader(HEADER_CLIENT_CORRELATION_ID, simple("${exchangeProperty." + REQUEST_ID + "}"))
                 .setHeader(HEADER_REGISTERING_INSTITUTE_ID, simple("${exchangeProperty." + HEADER_REGISTERING_INSTITUTE_ID + "}"))
-                .process(exchange -> {
+                .process(InitSubBatchRoute::setProgramBatchHeader).process(exchange -> {
                     // names only: the properties hold the transaction list (payers and payees) (PHEE-515)
                     log.debug("Exchange properties: {}", exchange.getProperties().keySet());
                 })
@@ -307,6 +309,20 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
     static String requestMode(Exchange exchange) {
         String requestMode = exchange.getProperty(REQUEST_MODE, String.class);
         return requestMode == null ? exchange.getProperty(PAYMENT_MODE, String.class) : requestMode;
+    }
+
+    /**
+     * A handed-off row goes to channel with its programme batch, which channel keys a row's payment by in place of the
+     * sub-batch. A hand-off started twice pays the same rows in two crediting batches with their own sub-batch IDs, and
+     * keyed by those every row was paid twice (PHEE-486). Removed for any other row.
+     */
+    static void setProgramBatchHeader(Exchange exchange) {
+        String programBatchId = exchange.getProperty(PROGRAM_BATCH_ID, String.class);
+        if (programBatchId == null || programBatchId.isBlank()) {
+            exchange.getIn().removeHeader(HEADER_PROGRAM_BATCH_ID);
+        } else {
+            exchange.getIn().setHeader(HEADER_PROGRAM_BATCH_ID, programBatchId);
+        }
     }
 
     /** True for a crediting batch handed to this tenant to pay: its intake carried {@code X-Program-Batch-ID}. */
