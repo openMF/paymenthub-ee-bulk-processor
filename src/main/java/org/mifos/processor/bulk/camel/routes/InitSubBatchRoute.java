@@ -11,6 +11,8 @@ import static org.mifos.processor.bulk.camel.config.CamelProperties.IS_PAYMENT_M
 import static org.mifos.processor.bulk.camel.config.CamelProperties.LOCAL_FILE_PATH;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.OVERRIDE_HEADER;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.PAYMENT_MODE_TYPE;
+import static org.mifos.processor.bulk.camel.config.CamelProperties.PROGRAM_ID;
+import static org.mifos.processor.bulk.camel.config.CamelProperties.REGISTERING_INSTITUTE_ID;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.REQUEST_MODE;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.RESULT_TRANSACTION_LIST;
 import static org.mifos.processor.bulk.camel.config.CamelProperties.SERVER_FILE_NAME;
@@ -32,10 +34,13 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PAYEE_DFSP_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PAYMENT_MODE;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PROGRAM_BATCH_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PURPOSE;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.REJECTED_PAYEES;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.REQUEST_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.RESULT_FILE;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.TOTAL_AMOUNT;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -46,12 +51,20 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.camel.Exchange;
 import org.apache.camel.LoggingLevel;
+import org.apache.camel.ProducerTemplate;
+import org.mifos.processor.bulk.closedloop.BankAccounts;
+import org.mifos.processor.bulk.closedloop.ClosedLoopBanks;
+import org.mifos.processor.bulk.closedloop.HandOffChecks;
+import org.mifos.processor.bulk.config.BudgetAccountConfig;
 import org.mifos.processor.bulk.config.ExternalApiPayloadConfig;
 import org.mifos.processor.bulk.config.PaymentModeConfiguration;
 import org.mifos.processor.bulk.config.PaymentModeMapping;
 import org.mifos.processor.bulk.config.PaymentModeType;
+import org.mifos.processor.bulk.config.Program;
+import org.mifos.processor.bulk.config.RegisteringInstitutionConfig;
 import org.mifos.processor.bulk.properties.BatchFlowProperties;
 import org.mifos.processor.bulk.properties.ChannelProperties;
+import org.mifos.processor.bulk.schema.RejectedPayee;
 import org.mifos.processor.bulk.schema.SubBatchEntity;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.mifos.processor.bulk.schema.TransactionResult;
@@ -92,6 +105,18 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
 
     @Autowired
     private Tenants configuredTenants;
+
+    @Autowired
+    private ClosedLoopBanks closedLoopBanks;
+
+    @Autowired
+    private BankAccounts bankAccounts;
+
+    @Autowired
+    private BudgetAccountConfig budgetAccountConfig;
+
+    @Autowired
+    private ProducerTemplate producerTemplate;
 
     private String channelURL;
 
@@ -180,6 +205,12 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                                 payeeBank, handOffTo);
                     }
                     variables.put(DEBULKINGDFSPID, handOffTo);
+                    if (isOnUsOnly(paymentMode) && !Boolean.TRUE.equals(exchange.getProperty(HANDED_OFF, Boolean.class))
+                            && closedLoopBanks.isChecksEnabled() && !checkBeforeHandOff(exchange, variables, handOffTo)) {
+                        exchange.setProperty(INIT_SUB_BATCH_FAILED, false); // every row rejected and recorded: nothing
+                                                                            // to hand off
+                        return;
+                    }
                     zeebeProcessStarter.startZeebeWorkflow(
                             Utils.getBulkConnectorBpmnName(mapping.getEndpoint(), mapping.getId().toLowerCase(), tenantName), variables);
                     exchange.setProperty(INIT_SUB_BATCH_FAILED, false);
@@ -309,6 +340,69 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
     static String requestMode(Exchange exchange) {
         String requestMode = exchange.getProperty(REQUEST_MODE, String.class);
         return requestMode == null ? exchange.getProperty(PAYMENT_MODE, String.class) : requestMode;
+    }
+
+    /**
+     * Checks a programme role's CLOSEDLOOP sub-batch before it's handed to the bank that pays it (PHEE-486): each
+     * payee's account at that bank, then the programme's funds there ({@link HandOffChecks}). Rejected rows are added
+     * to {@code rejectedPayees}, so they're recorded as failed with their reasons and the source's callback lists them,
+     * and the sub-batch file is written again without them.
+     *
+     * @return whether any row is left to hand off
+     */
+    @SuppressWarnings("unchecked")
+    private boolean checkBeforeHandOff(Exchange exchange, Map<String, Object> variables, String bank) {
+        List<Transaction> rows = exchange.getProperty(TRANSACTION_LIST, List.class);
+        String institution = text(variables.get(REGISTERING_INSTITUTE_ID));
+        Program programme = programmeOf(institution, text(variables.get(PROGRAM_ID)));
+        Program.Account account = programme == null ? null : programme.accountAt(bank, institution);
+        HandOffChecks.Result result = HandOffChecks.check(rows, bank, programme, account, bankAccounts);
+        if (result.rejected().isEmpty()) {
+            return true;
+        }
+        // filed under their sub-batch: under the batch they were counted twice, once there and once in the sub-batch's
+        // figures, which keep the rows it was split with when it's never handed off
+        SubBatchEntity subBatch = exchange.getProperty(SUB_BATCH_ENTITY, SubBatchEntity.class);
+        List<RejectedPayee> rejected = subBatch == null || subBatch.getSubBatchId() == null ? result.rejected()
+                : result.rejected().stream().map(r -> r.inSubBatch(subBatch.getSubBatchId())).toList();
+        variables.put(REJECTED_PAYEES, withRejected(variables.get(REJECTED_PAYEES), rejected, objectMapper));
+        logger.info("CLOSEDLOOP sub-batch {} for {}: {} of {} rows rejected before the hand-off", exchange.getProperty(SERVER_FILE_NAME),
+                bank, result.rejected().size(), rows.size());
+        if (result.payable().isEmpty()) {
+            return false;
+        }
+        exchange.setProperty(TRANSACTION_LIST, result.payable());
+        exchange.setProperty(LOCAL_FILE_PATH, exchange.getProperty(SERVER_FILE_NAME));
+        exchange.setProperty(OVERRIDE_HEADER, true);
+        producerTemplate.send("direct:update-file", exchange);
+        producerTemplate.send("direct:upload-file", exchange);
+        if (exchange.getException() != null) {
+            throw new IllegalStateException("The checked sub-batch file couldn't be written", exchange.getException());
+        }
+        return true;
+    }
+
+    /** The programme a batch pays for, from {@code budget-account}; null for a batch that isn't a programme's. */
+    private Program programmeOf(String institution, String programId) {
+        if (institution == null || programId == null) {
+            return null;
+        }
+        RegisteringInstitutionConfig config = budgetAccountConfig.getByRegisteringInstituteId(institution);
+        return config == null ? null : config.getByProgramId(programId);
+    }
+
+    /** The batch's rejected payees with these added; the earlier ones as the account lookup recorded them. */
+    public static List<RejectedPayee> withRejected(Object earlier, List<RejectedPayee> added, ObjectMapper objectMapper) {
+        List<RejectedPayee> all = new ArrayList<>();
+        if (earlier != null) {
+            all.addAll(objectMapper.convertValue(earlier, new TypeReference<List<RejectedPayee>>() {}));
+        }
+        all.addAll(added);
+        return all;
+    }
+
+    private static String text(Object value) {
+        return value == null || value.toString().isBlank() ? null : value.toString();
     }
 
     /**
