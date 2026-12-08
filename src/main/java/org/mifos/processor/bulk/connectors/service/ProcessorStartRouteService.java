@@ -51,6 +51,7 @@ import org.mifos.processor.bulk.properties.ApplicationProperties;
 import org.mifos.processor.bulk.properties.CsvProperties;
 import org.mifos.processor.bulk.properties.PollingApiProperties;
 import org.mifos.processor.bulk.schema.Transaction;
+import org.mifos.processor.bulk.utility.BatchCurrencies;
 import org.mifos.processor.bulk.utility.PhaseUtils;
 import org.mifos.processor.bulk.zeebe.ZeebeProcessStarter;
 import org.slf4j.Logger;
@@ -105,8 +106,13 @@ public class ProcessorStartRouteService {
             processorStartRoute.setErrorResponse(exchange, 400, "Invalid file structure",
                     "The file uploaded contains wrong structure. Please upload correct file columns and try again.");
         } else {
-            logger.debug("Filename: {}", fileName);
-            processorStartRoute.setResponse(exchange, 200);
+            BatchCurrencies.Rejection rejection = BatchCurrencies.check(file);
+            if (rejection != null) {
+                processorStartRoute.setErrorResponse(exchange, 400, rejection.error(), rejection.description());
+            } else {
+                logger.debug("Filename: {}", fileName);
+                processorStartRoute.setResponse(exchange, 200);
+            }
         }
     }
 
