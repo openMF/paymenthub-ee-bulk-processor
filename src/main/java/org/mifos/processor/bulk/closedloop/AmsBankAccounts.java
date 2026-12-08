@@ -43,7 +43,9 @@ public class AmsBankAccounts implements BankAccounts {
             JsonNode body = get(bank, identifierType, identifier, "status");
             return AccountCheck.of(body.path("accountStatus").asText(null), body.path("subStatus").asText(null));
         } catch (HttpStatusCodeException e) {
-            if (e.getStatusCode().value() == 404) {
+            // only connector-ams-mifosx's own "no account" answer: a 404 from a wrong URL or an ingress isn't one, and
+            // rejecting every payee as having no account would hide the configuration mistake
+            if (e.getStatusCode().value() == 404 && isNoAccountAnswer(e.getResponseBodyAsString())) {
                 return AccountCheck.NOT_FOUND;
             }
             log.warn("Account check at {} failed with {}; the row goes ahead and is checked when it posts", bank, e.getStatusCode());
@@ -55,13 +57,28 @@ public class AmsBankAccounts implements BankAccounts {
     }
 
     @Override
-    public Optional<BigDecimal> availableBalance(String bank, String identifierType, String identifier) {
+    public Optional<Balance> availableBalance(String bank, String identifierType, String identifier) {
         try {
-            String available = get(bank, identifierType, identifier, "balance").path("availableBalance").asText(null);
-            return available == null || available.isBlank() ? Optional.empty() : Optional.of(new BigDecimal(available.trim()));
+            JsonNode body = get(bank, identifierType, identifier, "balance");
+            String available = body.path("availableBalance").asText(null);
+            String currency = body.path("currency").asText(null);
+            return available == null || available.isBlank() ? Optional.empty()
+                    : Optional.of(new Balance(new BigDecimal(available.trim()), currency == null || currency.isBlank() ? null : currency));
         } catch (RestClientException | java.io.IOException | NumberFormatException e) {
             log.warn("Balance of the programme account at {} couldn't be read: {}", bank, e.toString());
             return Optional.empty();
+        }
+    }
+
+    /**
+     * connector-ams-mifosx's answer for an identifier with no account: {@code {"errorDescription": "No account for
+     * ..."}}.
+     */
+    boolean isNoAccountAnswer(String body) {
+        try {
+            return body != null && objectMapper.readTree(body).path("errorDescription").asText("").startsWith("No account for");
+        } catch (java.io.IOException e) {
+            return false;
         }
     }
 
@@ -69,7 +86,7 @@ public class AmsBankAccounts implements BankAccounts {
         String url = UriComponentsBuilder.fromHttpUrl(banks.amsUrlOf(bank)).path("/ams/accounts/{type}/{id}/" + what)
                 .buildAndExpand(identifierType, identifier).toUriString();
         HttpHeaders headers = new HttpHeaders();
-        headers.set("Platform-TenantId", bank);
+        headers.set("Platform-TenantId", banks.tenantOf(bank));
         ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), String.class);
         return objectMapper.readTree(response.getBody() == null ? "{}" : response.getBody());
     }

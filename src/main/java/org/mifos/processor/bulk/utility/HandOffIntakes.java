@@ -19,8 +19,10 @@ import org.springframework.stereotype.Component;
  * repeat while the first is still starting waits for it.
  *
  * <p>
- * Held in memory: a repeat after this service restarted, or one taken by another replica, still starts a second
- * crediting batch. channel then keys each row by its programme batch, so the rows are not paid twice.
+ * Held in memory, and each accepted answer kept in {@link HandOffRecords} (the bucket), so a repeat after a restart or
+ * on another replica gets it too. Two first attempts on two replicas at the same moment, or a pod that dies between
+ * starting the batch and keeping its answer, can still start a second crediting batch; channel then keys each row by
+ * its programme batch, so the rows are not paid twice.
  * </p>
  */
 @Slf4j
@@ -44,12 +46,20 @@ public class HandOffIntakes {
 
     private final Duration waitForFirst;
 
-    public HandOffIntakes() {
-        this(WAIT_FOR_FIRST);
+    private final HandOffRecords records;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public HandOffIntakes(HandOffRecords records) {
+        this(WAIT_FOR_FIRST, records);
     }
 
     HandOffIntakes(Duration waitForFirst) {
+        this(waitForFirst, HandOffRecords.NONE);
+    }
+
+    HandOffIntakes(Duration waitForFirst, HandOffRecords records) {
         this.waitForFirst = waitForFirst;
+        this.records = records;
     }
 
     /** The key a hand-off is known by, or null for an intake that isn't a hand-off. */
@@ -104,13 +114,21 @@ public class HandOffIntakes {
     private CamelApiResponse startAndRecord(String key, CompletableFuture<CamelApiResponse> mine, Supplier<CamelApiResponse> start) {
         CamelApiResponse response;
         try {
+            java.util.Optional<CamelApiResponse> kept = records.find(key);
+            if (kept.isPresent() && accepted(kept.get())) {
+                log.info("Repeated hand-off {}; answering with the crediting batch it started (kept)", key);
+                mine.complete(kept.get());
+                return kept.get();
+            }
             response = start.get();
         } catch (RuntimeException | Error e) {
             forget(key, mine);
             mine.completeExceptionally(e);
             throw e;
         }
-        if (!accepted(response)) {
+        if (accepted(response)) {
+            records.save(key, response);
+        } else {
             forget(key, mine);
         }
         mine.complete(response);

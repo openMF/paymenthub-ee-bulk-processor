@@ -205,14 +205,18 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                                 payeeBank, handOffTo);
                     }
                     variables.put(DEBULKINGDFSPID, handOffTo);
+                    String handOffFile = exchange.getProperty(SERVER_FILE_NAME, String.class);
                     if (isOnUsOnly(paymentMode) && !Boolean.TRUE.equals(exchange.getProperty(HANDED_OFF, Boolean.class))
-                            && closedLoopBanks.isChecksEnabled() && !checkBeforeHandOff(exchange, variables, handOffTo)) {
-                        exchange.setProperty(INIT_SUB_BATCH_FAILED, false); // every row rejected and recorded: nothing
-                                                                            // to hand off
-                        return;
+                            && closedLoopBanks.isChecksEnabled()) {
+                        handOffFile = checkBeforeHandOff(exchange, variables, handOffTo);
+                        if (handOffFile == null) {
+                            exchange.setProperty(INIT_SUB_BATCH_FAILED, false); // every row rejected and recorded
+                            return;
+                        }
                     }
                     zeebeProcessStarter.startZeebeWorkflow(
-                            Utils.getBulkConnectorBpmnName(mapping.getEndpoint(), mapping.getId().toLowerCase(), tenantName), variables);
+                            Utils.getBulkConnectorBpmnName(mapping.getEndpoint(), mapping.getId().toLowerCase(), tenantName),
+                            handOffVariables(variables, handOffFile));
                     exchange.setProperty(INIT_SUB_BATCH_FAILED, false);
                 })
                 // if type of payment mode is payment todo // else case or else if case ?
@@ -346,19 +350,22 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
      * Checks a programme role's CLOSEDLOOP sub-batch before it's handed to the bank that pays it (PHEE-486): each
      * payee's account at that bank, then the programme's funds there ({@link HandOffChecks}). Rejected rows are added
      * to {@code rejectedPayees}, so they're recorded as failed with their reasons and the source's callback lists them,
-     * and the sub-batch file is written again without them.
+     * and the rows left are written to a file of their own, {@code checked_<sub-batch file>}. The sub-batch file stays
+     * as it was, so a job that runs again checks the same rows and records the same rejections: overwriting it lost
+     * them when the job ran again before it completed.
      *
-     * @return whether any row is left to hand off
+     * @return the file to hand off, or null when every row was rejected
      */
     @SuppressWarnings("unchecked")
-    private boolean checkBeforeHandOff(Exchange exchange, Map<String, Object> variables, String bank) {
+    private String checkBeforeHandOff(Exchange exchange, Map<String, Object> variables, String bank) {
         List<Transaction> rows = exchange.getProperty(TRANSACTION_LIST, List.class);
         String institution = text(variables.get(REGISTERING_INSTITUTE_ID));
         Program programme = programmeOf(institution, text(variables.get(PROGRAM_ID)));
         Program.Account account = programme == null ? null : programme.accountAt(bank, institution);
+        String subBatchFile = exchange.getProperty(SERVER_FILE_NAME, String.class);
         HandOffChecks.Result result = HandOffChecks.check(rows, bank, programme, account, bankAccounts);
         if (result.rejected().isEmpty()) {
-            return true;
+            return subBatchFile;
         }
         // filed under their sub-batch: under the batch they were counted twice, once there and once in the sub-batch's
         // figures, which keep the rows it was split with when it's never handed off
@@ -369,17 +376,40 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
         logger.info("CLOSEDLOOP sub-batch {} for {}: {} of {} rows rejected before the hand-off", exchange.getProperty(SERVER_FILE_NAME),
                 bank, result.rejected().size(), rows.size());
         if (result.payable().isEmpty()) {
-            return false;
+            return null;
         }
+        String checkedFile = checkedFileName(subBatchFile);
         exchange.setProperty(TRANSACTION_LIST, result.payable());
-        exchange.setProperty(LOCAL_FILE_PATH, exchange.getProperty(SERVER_FILE_NAME));
+        exchange.setProperty(LOCAL_FILE_PATH, checkedFile);
         exchange.setProperty(OVERRIDE_HEADER, true);
         producerTemplate.send("direct:update-file", exchange);
         producerTemplate.send("direct:upload-file", exchange);
+        exchange.setProperty(SERVER_FILE_NAME, subBatchFile); // upload-file set it to the checked file
         if (exchange.getException() != null) {
             throw new IllegalStateException("The checked sub-batch file couldn't be written", exchange.getException());
         }
-        return true;
+        return checkedFile;
+    }
+
+    /**
+     * The file a sub-batch's checked rows are handed off in: a prefix, so the name still ends
+     * {@code _sub-batch-<bank>.csv}, which the importer and connector-bulk read the payee bank from.
+     */
+    public static String checkedFileName(String subBatchFile) {
+        return "checked_" + subBatchFile;
+    }
+
+    /**
+     * The hand-off workflow's variables: the batch's, with the file it hands off, and without {@code rejectedPayees},
+     * which the batch records; in the hand-off's workflow they'd be recorded a second time.
+     */
+    public static Map<String, Object> handOffVariables(Map<String, Object> variables, String handOffFile) {
+        Map<String, Object> handOff = new java.util.HashMap<>(variables);
+        handOff.remove(REJECTED_PAYEES);
+        if (handOffFile != null) {
+            handOff.put(FILE_NAME, handOffFile);
+        }
+        return handOff;
     }
 
     /** The programme a batch pays for, from {@code budget-account}; null for a batch that isn't a programme's. */
@@ -391,14 +421,17 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
         return config == null ? null : config.getByProgramId(programId);
     }
 
-    /** The batch's rejected payees with these added; the earlier ones as the account lookup recorded them. */
+    /**
+     * The batch's rejected payees with these added, one per row: a row already listed is replaced by its new rejection.
+     * The earlier ones as the account lookup recorded them.
+     */
     public static List<RejectedPayee> withRejected(Object earlier, List<RejectedPayee> added, ObjectMapper objectMapper) {
-        List<RejectedPayee> all = new ArrayList<>();
+        Map<String, RejectedPayee> byRow = new java.util.LinkedHashMap<>();
         if (earlier != null) {
-            all.addAll(objectMapper.convertValue(earlier, new TypeReference<List<RejectedPayee>>() {}));
+            objectMapper.convertValue(earlier, new TypeReference<List<RejectedPayee>>() {}).forEach(r -> byRow.put(r.instructionID(), r));
         }
-        all.addAll(added);
-        return all;
+        added.forEach(r -> byRow.put(r.instructionID(), r));
+        return new ArrayList<>(byRow.values());
     }
 
     private static String text(Object value) {

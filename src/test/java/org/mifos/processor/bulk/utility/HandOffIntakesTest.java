@@ -112,4 +112,57 @@ class HandOffIntakesTest {
             Thread.currentThread().interrupt();
         }
     }
+
+    @Test
+    void aRepeatAfterARestartGetsTheKeptAnswer() {
+        // PHEE-486 review: the in-memory record alone was lost on a restart, and the repeat started a second batch
+        java.util.Map<String, CamelApiResponse> bucket = new java.util.HashMap<>();
+        HandOffRecords kept = new HandOffRecords() {
+
+            @Override
+            public java.util.Optional<CamelApiResponse> find(String key) {
+                return java.util.Optional.ofNullable(bucket.get(key));
+            }
+
+            @Override
+            public void save(String key, CamelApiResponse response) {
+                bucket.put(key, response);
+            }
+        };
+        String key = HandOffIntakes.keyOf("redbank", "programme-1", "corr-1");
+
+        CamelApiResponse first = new HandOffIntakes(Duration.ofSeconds(5), kept).once(key, this::startBatch);
+        CamelApiResponse afterRestart = new HandOffIntakes(Duration.ofSeconds(5), kept).once(key, this::startBatch);
+
+        assertThat(starts).hasValue(1);
+        assertThat(afterRestart.getBody()).isEqualTo(first.getBody());
+    }
+
+    @Test
+    void aRefusedHandOffIsNotKept() {
+        java.util.List<String> saved = new java.util.ArrayList<>();
+        HandOffRecords kept = new HandOffRecords() {
+
+            @Override
+            public java.util.Optional<CamelApiResponse> find(String key) {
+                return java.util.Optional.empty();
+            }
+
+            @Override
+            public void save(String key, CamelApiResponse response) {
+                saved.add(key);
+            }
+        };
+
+        new HandOffIntakes(Duration.ofSeconds(5), kept).once(HandOffIntakes.keyOf("redbank", "p", "c"),
+                () -> new CamelApiResponse("{}", 400));
+
+        assertThat(saved).isEmpty();
+    }
+
+    @Test
+    void theKeptObjectIsNamedByAHashOfTheKey() {
+        assertThat(BucketHandOffRecords.objectName("redbank|p|c")).matches("handoff-[0-9a-f]{64}\\.json")
+                .isEqualTo(BucketHandOffRecords.objectName("redbank|p|c")).isNotEqualTo(BucketHandOffRecords.objectName("redbank|p|d"));
+    }
 }

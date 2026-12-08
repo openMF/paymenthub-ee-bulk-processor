@@ -13,5 +13,9 @@ public interface BankAccounts {
     AccountCheck status(String bank, String identifierType, String identifier);
 
     /** The account's available balance at the bank; empty when it can't be read. */
-    Optional<BigDecimal> availableBalance(String bank, String identifierType, String identifier);
+    Optional<Balance> availableBalance(String bank, String identifierType, String identifier);
+
+    /** An available balance and its currency (null when the bank didn't say). */
+    record Balance(BigDecimal amount, String currency) {
+    }
 }

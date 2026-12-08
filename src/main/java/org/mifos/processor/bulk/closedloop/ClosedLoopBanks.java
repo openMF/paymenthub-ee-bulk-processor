@@ -25,6 +25,12 @@ public class ClosedLoopBanks {
 
     private Map<String, Bank> banks = new HashMap<>();
 
+    /** The bank's tenant at its account service: {@code closedloop.banks.<bank>.tenant}, else the bank's name. */
+    public String tenantOf(String bank) {
+        Bank configured = bank == null || banks == null ? null : banks.get(bank);
+        return configured != null && configured.getTenant() != null && !configured.getTenant().isBlank() ? configured.getTenant() : bank;
+    }
+
     /** The account service URL for the bank. */
     public String amsUrlOf(String bank) {
         Bank configured = bank == null || banks == null ? null : banks.get(bank);
@@ -36,5 +42,8 @@ public class ClosedLoopBanks {
     public static class Bank {
 
         private String amsUrl;
+
+        /** The bank's tenant there, as connector-bulk's {@code hand-off.banks.<bank>.tenant}. */
+        private String tenant;
     }
 }
