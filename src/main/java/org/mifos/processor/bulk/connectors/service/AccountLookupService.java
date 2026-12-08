@@ -30,14 +30,14 @@ public class AccountLookupService {
 
         try {
             retrofit2.Response<Object> response = call.execute();
-            if (response.isSuccessful()) {
-                Object apiResponse = response.body();
-                logger.debug("API response is :: {}", apiResponse);
-            } else {
-                logger.error("Error occurred. HTTP status code: {}", response.code());
+            if (!response.isSuccessful()) {
+                // only logged before, so the worker completed as if the lookup had started and the batch waited for a
+                // callback that never came (PHEE-511): the route fails, and the worker sets partyLookupFailed
+                throw new IllegalStateException("account-mapper answered " + response.code() + " to the batch account lookup");
             }
+            logger.debug("Batch account lookup accepted: HTTP {}", response.code());
         } catch (IOException e) {
-            logger.error("Error making Retrofit API call", e);
+            logger.error("Batch account lookup call failed: {}", e.getClass().getName());
             throw e;
         }
     }

@@ -17,6 +17,8 @@ import io.camunda.zeebe.client.api.command.ClientStatusException;
 import io.grpc.Status;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.net.InetAddress;
+import java.net.URI;
 import java.nio.charset.Charset;
 import java.util.List;
 import java.util.Optional;
@@ -31,14 +33,16 @@ import org.mifos.connector.common.interceptor.JWSUtil;
 import org.mifos.processor.bulk.api.definition.BatchTransactions;
 import org.mifos.processor.bulk.file.FileStorageService;
 import org.mifos.processor.bulk.format.RestRequestConvertor;
+import org.mifos.processor.bulk.properties.CallbackProperties;
 import org.mifos.processor.bulk.schema.BatchRequestDTO;
 import org.mifos.processor.bulk.schema.CamelApiResponse;
 import org.mifos.processor.bulk.schema.Transaction;
+import org.mifos.processor.bulk.utility.CallbackUrls;
 import org.mifos.processor.bulk.utility.CsvWriter;
 import org.mifos.processor.bulk.utility.Headers;
 import org.mifos.processor.bulk.utility.SpringWrapperUtil;
+import org.mifos.processor.bulk.utility.Tenants;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestController;
@@ -60,8 +64,13 @@ public class BatchTransactionsController implements BatchTransactions {
     @Autowired
     RestRequestConvertor restRequestConvertor;
 
-    @Value("#{'${tenants}'.split(',')}")
-    protected List<String> tenants;
+    private String allowedCallbackHosts;
+
+    private boolean blockLocalCallbackAddresses;
+
+    @Autowired
+    private Tenants configuredTenants;
+
     @Autowired
     private CsvMapper csvMapper;
 
@@ -75,6 +84,25 @@ public class BatchTransactionsController implements BatchTransactions {
                 .addHeader(PURPOSE, purpose).addHeader(HEADER_TYPE, type).addHeader(HEADER_PLATFORM_TENANT_ID, tenant)
                 .addHeader(HEADER_REGISTERING_INSTITUTE_ID, registeringInstitutionId).addHeader(HEADER_PROGRAM_ID, programId)
                 .addHeader(CALLBACK, callbackUrl).addHeader(PAYEE_DFSP_ID, payeeDfspId);
+
+        // the tenant names which workflows run and whose accounts pay: an unknown one ran another tenant's flow, or
+        // failed later without naming the header (PHEE-515)
+        if (!configuredTenants.isConfigured(tenant)) {
+            httpServletResponse.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            return getErrorResponse("Invalid tenant", "Missing or unknown " + HEADER_PLATFORM_TENANT_ID,
+                    HttpServletResponse.SC_BAD_REQUEST);
+        }
+        if (callbackUrl != null && !callbackUrl.isBlank()) {
+            try {
+                URI target = CallbackUrls.check(callbackUrl, CallbackUrls.parseAllowedHosts(allowedCallbackHosts));
+                if (blockLocalCallbackAddresses) {
+                    CallbackUrls.checkAddress(target, InetAddress::getAllByName);
+                }
+            } catch (IllegalArgumentException e) {
+                httpServletResponse.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                return getErrorResponse("Invalid " + CALLBACK, e.getMessage(), HttpServletResponse.SC_BAD_REQUEST);
+            }
+        }
 
         Optional<String> validationResponse = isValidRequest(httpServletRequest, fileName, type);
         if (validationResponse.isPresent()) {
@@ -143,8 +171,9 @@ public class BatchTransactionsController implements BatchTransactions {
 
     private String getErrorResponse(String information, String description, int code) {
         JSONObject json = new JSONObject();
-        json.put("errorInformation", "File not uploaded");
-        json.put("errorDescription", "There was no fie uploaded with the request. " + "Please upload a file and try again.");
+        // it ignored its arguments, so every error said "File not uploaded"
+        json.put("errorInformation", information);
+        json.put("errorDescription", description);
         json.put("errorCode", code);
         return json.toString();
     }
@@ -189,11 +218,6 @@ public class BatchTransactionsController implements BatchTransactions {
         log.info("## Payload keys: {}", executionPayload.keySet());
         log.info("## Payload size: {}", executionPayload.size());
 
-        // Log all payload data for debugging
-        executionPayload.forEach((key, value) -> {
-            log.info("## Execution payload - {}: {}", key, value);
-        });
-
         try {
             // Extract transaction results from payload
             // Expected format: status, transactionId, completedTimestamp, etc.
@@ -236,5 +260,15 @@ public class BatchTransactionsController implements BatchTransactions {
             return value != null ? value.toString() : null;
         }
         return null;
+    }
+
+    /**
+     * From {@link CallbackProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useCallbackPropertiesForBatchTransactionsController(CallbackProperties callback) {
+        this.allowedCallbackHosts = callback.allowedHosts();
+        this.blockLocalCallbackAddresses = callback.blockLocalAddresses();
     }
 }

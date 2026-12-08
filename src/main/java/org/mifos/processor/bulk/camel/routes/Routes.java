@@ -14,13 +14,13 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import org.json.JSONObject;
-import org.springframework.beans.factory.annotation.Value;
+import org.mifos.processor.bulk.properties.BatchFlowProperties;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
 public class Routes extends BaseRouteBuilder {
 
-    @Value("${config.minimum-successful-tx-ratio}")
     double minimumSuccessfulTxRatio;
 
     @Override
@@ -99,5 +99,11 @@ public class Routes extends BaseRouteBuilder {
                             .send().join();
 
                 });
+    }
+
+    /** Settings from {@link BatchFlowProperties} (PHEE-547: these were {@code @Value} fields). */
+    @Autowired
+    void useBatchFlowProperties(BatchFlowProperties config) {
+        this.minimumSuccessfulTxRatio = config.minimumSuccessfulTxRatio();
     }
 }

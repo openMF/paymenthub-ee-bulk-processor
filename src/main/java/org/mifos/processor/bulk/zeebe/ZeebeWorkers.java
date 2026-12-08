@@ -16,12 +16,13 @@ import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
 import org.apache.camel.support.DefaultExchange;
 import org.mifos.processor.bulk.file.FileTransferService;
+import org.mifos.processor.bulk.properties.ApplicationProperties;
+import org.mifos.processor.bulk.properties.ZeebeProperties;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -43,10 +44,8 @@ public class ZeebeWorkers {
     @Qualifier("awsStorage")
     private FileTransferService fileTransferService;
 
-    @Value("${application.bucket-name}")
     private String bucketName;
 
-    @Value("${zeebe.client.evenly-allocated-max-jobs}")
     private int workerMaxJobs;
 
     @Autowired
@@ -119,5 +118,20 @@ public class ZeebeWorkers {
 
             client.newCompleteCommand(job.getKey()).send();
         }).name(jobType).maxJobsActive(workerMaxJobs).open();
+    }
+
+    /** From {@link ApplicationProperties} (PHEE-547: this was an {@code @Value} field). */
+    @Autowired
+    void useApplicationProperties(ApplicationProperties app) {
+        this.bucketName = app.bucketName();
+    }
+
+    /**
+     * From {@link ZeebeProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useZeebePropertiesForZeebeWorkers(ZeebeProperties zeebe) {
+        this.workerMaxJobs = zeebe.client().evenlyAllocatedMaxJobs();
     }
 }

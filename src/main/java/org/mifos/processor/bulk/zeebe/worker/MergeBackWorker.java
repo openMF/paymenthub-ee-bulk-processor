@@ -17,9 +17,9 @@ import org.apache.camel.Exchange;
 import org.apache.camel.support.DefaultExchange;
 import org.mifos.processor.bulk.camel.routes.RouteId;
 import org.mifos.processor.bulk.file.FileTransferService;
+import org.mifos.processor.bulk.properties.ApplicationProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -29,7 +29,6 @@ public class MergeBackWorker extends BaseWorker {
     @Qualifier("awsStorage")
     private FileTransferService fileTransferService;
 
-    @Value("${application.bucket-name}")
     private String bucketName;
 
     @Override
@@ -105,4 +104,9 @@ public class MergeBackWorker extends BaseWorker {
         });
     }
 
+    /** From {@link ApplicationProperties} (PHEE-547: this was an {@code @Value} field). */
+    @Autowired
+    void useApplicationProperties(ApplicationProperties app) {
+        this.bucketName = app.bucketName();
+    }
 }

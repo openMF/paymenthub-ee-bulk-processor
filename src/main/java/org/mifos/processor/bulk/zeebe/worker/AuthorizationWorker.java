@@ -5,14 +5,18 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.AUTHORIZATION_ACCEPT
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.AUTHORIZATION_SUCCESSFUL;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.BATCH_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.CLIENT_CORRELATION_ID;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.TOTAL_AMOUNT;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.util.StringUtils;
+import java.math.BigDecimal;
 import java.util.Map;
+import org.mifos.processor.bulk.properties.BatchAuthorizationProperties;
+import org.mifos.processor.bulk.properties.MockPaymentSchemaProperties;
 import org.mifos.processor.bulk.schema.AuthorizationRequest;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -24,13 +28,10 @@ import org.springframework.web.client.RestTemplate;
 @Component
 public class AuthorizationWorker extends BaseWorker {
 
-    @Value("${batch-authorization.callback-url}")
     private String callbackURLPath;
 
-    @Value("${mock-payment-schema.contactpoint}")
     private String mockPaymentSchemaContactPoint;
 
-    @Value("${mock-payment-schema.endpoints.authorization}")
     private String authorizationEndpoint;
 
     private static final String X_CLIENT_CORRELATION_ID = "X-Client-Correlation-ID";
@@ -52,10 +53,11 @@ public class AuthorizationWorker extends BaseWorker {
                 return;
             }
 
-            logger.debug("Variables: {}", variables);
+            // names only: the values include payer and payee identifiers (PHEE-515)
+            logger.debug("Variables: {}", variables.keySet());
 
             String payerIdentifier = (String) variables.get("payerIdentifier");
-            String totalBatchAmount = (String) variables.get("partyLookupSuccessfulTransactionAmount");
+            String totalBatchAmount = amountToAuthorize(variables);
             String currency = (String) variables.get("currency");
 
             String batchId = (String) variables.get(BATCH_ID);
@@ -71,6 +73,26 @@ public class AuthorizationWorker extends BaseWorker {
             variables.put(AUTHORIZATION_ACCEPTED, httpStatus.is2xxSuccessful());
             client.newCompleteCommand(job.getKey()).variables(variables).send();
         });
+    }
+
+    /**
+     * The amount the payer's bank is asked to authorize: the approved total from the party lookup
+     * ({@code totalApprovedAmount}), or the batch total ({@code totalAmount}) when no lookup ran. This read
+     * {@code "partyLookupSuccessfulTransactionAmount"}, a name nothing sets, so every batch was authorized for 0.
+     *
+     * @throws IllegalStateException
+     *             naming the variables, if neither is set: the job fails rather than authorizing an unknown amount
+     */
+    static String amountToAuthorize(Map<String, Object> variables) {
+        for (String name : new String[] { PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT, TOTAL_AMOUNT }) {
+            Object value = variables.get(name);
+            if (value != null && !value.toString().isBlank()) {
+                // a plain decimal string since PHEE-531; a number in older process instances
+                return new BigDecimal(value.toString().trim()).toPlainString();
+            }
+        }
+        throw new IllegalStateException("missing Zeebe variable " + PARTY_LOOKUP_SUCCESSFUL_TRANSACTION_AMOUNT + " (or " + TOTAL_AMOUNT
+                + "): no amount to authorize");
     }
 
     private HttpStatus invokeBatchAuthorizationApi(String batchId, AuthorizationRequest requestPayload, String clientCorrelationId)
@@ -90,9 +112,28 @@ public class AuthorizationWorker extends BaseWorker {
 
         logger.debug("Auth API request headers: {}", headers);
         logger.info("MockPaymentSchema endpoint: {}", endpoint);
-        logger.debug("Body: {}", objectMapper.writeValueAsString(requestPayload));
+        // the payload names the payer: personal data stays out of the log (PHEE-515)
         ResponseEntity<String> responseEntity = restTemplate.exchange(endpoint, HttpMethod.POST, requestEntity, String.class);
         // Spring 6: getStatusCode() returns HttpStatusCode; convert to keep the HttpStatus signature
         return HttpStatus.valueOf(responseEntity.getStatusCode().value());
+    }
+
+    /**
+     * From {@link MockPaymentSchemaProperties} (PHEE-547: these were {@code @Value} fields). Named after the
+     * class, so a subclass's can't override it.
+     */
+    @Autowired
+    void useMockPaymentSchemaPropertiesForAuthorizationWorker(MockPaymentSchemaProperties mockPaymentSchema) {
+        this.mockPaymentSchemaContactPoint = mockPaymentSchema.contactpoint();
+        this.authorizationEndpoint = mockPaymentSchema.endpoints().authorization();
+    }
+
+    /**
+     * From {@link BatchAuthorizationProperties} (PHEE-547: these were {@code @Value} fields). Named after the
+     * class, so a subclass's can't override it.
+     */
+    @Autowired
+    void useBatchAuthorizationPropertiesForAuthorizationWorker(BatchAuthorizationProperties batchAuthorization) {
+        this.callbackURLPath = batchAuthorization.callbackUrl();
     }
 }

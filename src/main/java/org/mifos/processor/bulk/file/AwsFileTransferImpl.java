@@ -9,6 +9,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,18 +29,14 @@ public class AwsFileTransferImpl implements FileTransferService {
     @Override
     public byte[] downloadFile(String fileName, String bucketName) {
         logger.info("downloadFile() - downloading from MinIO: bucket={}, file={}", bucketName, fileName);
-        S3Object s3Object = s3Client.getObject(bucketName, fileName);
-        S3ObjectInputStream inputStream = s3Object.getObjectContent();
-        try {
+        // the object's stream wasn't closed, and a read failure returned null (PHEE-507)
+        try (S3Object s3Object = s3Client.getObject(bucketName, fileName); S3ObjectInputStream inputStream = s3Object.getObjectContent()) {
             byte[] content = IOUtils.toByteArray(inputStream);
-            logger.info("downloadFile() - downloaded {} bytes", content != null ? content.length : 0);
+            logger.info("downloadFile() - downloaded {} bytes", content.length);
             return content;
         } catch (IOException e) {
-            logger.error("downloadFile() - IOException: {}", e.getMessage(), e);
-            logger.debug("{}", e.getMessage());
+            throw new UncheckedIOException("Could not read " + fileName + " from bucket " + bucketName, e);
         }
-        logger.info("downloadFile() - returning null (download failed)");
-        return null;
     }
 
     @Override

@@ -9,10 +9,10 @@ import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
 import org.mifos.processor.bulk.camel.routes.RouteId;
+import org.mifos.processor.bulk.properties.ZeebeProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -27,10 +27,6 @@ public abstract class BaseWorker {
     @Autowired
     protected ObjectMapper objectMapper;
 
-    @Value("${application.bucket-name}")
-    private String bucketName;
-
-    @Value("${zeebe.client.evenly-allocated-max-jobs}")
     private int workerMaxJobs;
 
     @Autowired
@@ -51,6 +47,10 @@ public abstract class BaseWorker {
         zeebeClient.newWorker().jobType(worker.getValue()).handler(handler).name(worker.getValue()).maxJobsActive(workerMaxJobs).open();
     }
 
+    protected ProducerTemplate producerTemplate() {
+        return producerTemplate;
+    }
+
     public void sendToCamelRoute(RouteId routeId, Exchange exchange) {
         producerTemplate.send(routeId.getValue(), exchange);
     }
@@ -68,4 +68,12 @@ public abstract class BaseWorker {
         return failedProperty != null && Boolean.TRUE.equals(exchange.getProperty(failedProperty, Boolean.class));
     }
 
+    /**
+     * From {@link ZeebeProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useZeebePropertiesForBaseWorker(ZeebeProperties zeebe) {
+        this.workerMaxJobs = zeebe.client().evenlyAllocatedMaxJobs();
+    }
 }

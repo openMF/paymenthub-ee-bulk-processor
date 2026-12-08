@@ -71,7 +71,8 @@ public class ZeebeProcessStarter {
                 .send().join();
 
         logger.info("zeebee workflow instance from process {} started with transactionId {}", workflowId, transactionId);
-        logger.debug("Variables published in initial workflow initialisation: {}", variables);
+        // names only: the values include payer and payee identifiers (PHEE-515)
+        logger.debug("Variables published in initial workflow initialisation: {}", variables.keySet());
         return transactionId;
     }
 

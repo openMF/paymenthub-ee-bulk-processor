@@ -17,5 +17,6 @@ public interface BulkTransfer {
     String bulkTransfer(@RequestHeader(value = "X-CorrelationID", required = false) String requestId,
             @RequestParam("data") MultipartFile file, @RequestHeader(value = FILE_NAME, required = false) String fileName,
             @RequestHeader(value = PURPOSE, required = false) String purpose, @RequestHeader(value = "Type", required = false) String type,
-            @RequestHeader(value = "Platform-TenantId") String tenant) throws IOException;
+            // not required here: the controller answers a missing or unknown tenant with a 400
+            @RequestHeader(value = "Platform-TenantId", required = false) String tenant) throws IOException;
 }

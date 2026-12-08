@@ -8,9 +8,9 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.FORMATTING_STANDARD;
 import java.util.List;
 import org.mifos.processor.bulk.format.Standard;
 import org.mifos.processor.bulk.format.helper.Mappers;
+import org.mifos.processor.bulk.properties.BatchFlowProperties;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -19,7 +19,6 @@ public class FormattingRoute extends BaseRouteBuilder {
     @Autowired
     private Mappers mappers;
 
-    @Value("${config.formatting.standard}")
     private String standard;
 
     private Standard formattingStandard;
@@ -59,4 +58,9 @@ public class FormattingRoute extends BaseRouteBuilder {
         });
     }
 
+    /** Settings from {@link BatchFlowProperties} (PHEE-547: these were {@code @Value} fields). */
+    @Autowired
+    void useBatchFlowProperties(BatchFlowProperties config) {
+        this.standard = config.formatting().standard();
+    }
 }

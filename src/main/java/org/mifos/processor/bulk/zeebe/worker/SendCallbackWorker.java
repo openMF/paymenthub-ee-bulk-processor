@@ -14,6 +14,7 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.MAX_CALLBACK_RETRY;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.MAX_STATUS_RETRY;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PHASES;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PHASE_COUNT;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.REJECTED_PAYEES;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.RETRY;
 
 import java.math.BigDecimal;
@@ -42,6 +43,7 @@ public class SendCallbackWorker extends BaseWorker {
             exchange.setProperty(PHASE_COUNT, variables.get(PHASE_COUNT));
             exchange.setProperty(BATCH_ID, variables.get(BATCH_ID));
             exchange.setProperty(CLIENT_CORRELATION_ID, variables.get(CLIENT_CORRELATION_ID));
+            exchange.setProperty(REJECTED_PAYEES, variables.get(REJECTED_PAYEES));
             int maxRetry;
             int completionRate;
             int completionThreshold;

@@ -9,11 +9,11 @@ import java.io.IOException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.Exchange;
 import org.mifos.processor.bulk.file.FileTransferService;
+import org.mifos.processor.bulk.properties.ApplicationProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -23,7 +23,6 @@ public class FileRouteService {
     @Autowired
     @Qualifier("awsStorage")
     private FileTransferService fileTransferService;
-    @Value("${application.bucket-name}")
     private String bucketName;
     private Logger logger = LoggerFactory.getLogger(this.getClass());
 
@@ -31,6 +30,10 @@ public class FileRouteService {
         String filename = exchange.getProperty(SERVER_FILE_NAME, String.class);
 
         byte[] csvFile = fileTransferService.downloadFile(filename, bucketName);
+        if (csvFile == null) {
+            // was an NPE that didn't say which file (PHEE-507)
+            throw new IllegalStateException("Could not download " + filename + " from bucket " + bucketName);
+        }
         File file = new File(filename);
         try (FileOutputStream fos = new FileOutputStream(file)) {
             fos.write(csvFile);
@@ -44,5 +47,11 @@ public class FileRouteService {
         String serverFileName = fileTransferService.uploadFile(new File(filepath), bucketName);
         exchange.setProperty(SERVER_FILE_NAME, serverFileName);
         logger.info("Uploaded file: {}", serverFileName);
+    }
+
+    /** From {@link ApplicationProperties} (PHEE-547: this was an {@code @Value} field). */
+    @Autowired
+    void useApplicationProperties(ApplicationProperties app) {
+        this.bucketName = app.bucketName();
     }
 }

@@ -28,12 +28,13 @@ import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PROGRAM_NAME;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.PURPOSE;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.REQUEST_ID;
 import static org.mifos.processor.bulk.zeebe.ZeebeVariables.TENANT_ID;
+import static org.mifos.processor.bulk.zeebe.ZeebeVariables.TOTAL_AMOUNT;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.zeebe.client.api.command.ClientStatusException;
 import java.io.File;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -46,6 +47,9 @@ import org.mifos.processor.bulk.config.BudgetAccountConfig;
 import org.mifos.processor.bulk.config.Program;
 import org.mifos.processor.bulk.config.RegisteringInstitutionConfig;
 import org.mifos.processor.bulk.file.FileTransferService;
+import org.mifos.processor.bulk.properties.ApplicationProperties;
+import org.mifos.processor.bulk.properties.CsvProperties;
+import org.mifos.processor.bulk.properties.PollingApiProperties;
 import org.mifos.processor.bulk.schema.Transaction;
 import org.mifos.processor.bulk.utility.BatchCurrencies;
 import org.mifos.processor.bulk.utility.PhaseUtils;
@@ -54,7 +58,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -82,16 +85,12 @@ public class ProcessorStartRouteService {
     @Autowired
     private BudgetAccountConfig budgetAccountConfig;
 
-    @Value("${application.bucket-name}")
     private String bucketName;
 
-    @Value("${csv.size}")
     private int csvSize;
 
-    @Value("${pollingApi.path}")
     private String pollApiPath;
 
-    @Value("${pollingApi.timer}")
     private String pollApiTimer;
 
     public void validateFileSyncResponse(Exchange exchange) throws IOException {
@@ -204,11 +203,9 @@ public class ProcessorStartRouteService {
             transaction.setPayerIdentifierType(program.getIdentifierType());
             transaction.setPayerIdentifier(program.getIdentifierValue());
             resultTransactionList.add(transaction);
-            try {
-                logger.debug("Txn: {}", objectMapper.writeValueAsString(transaction));
-            } catch (JsonProcessingException e) {
-                throw new RuntimeException(e);
-            }
+            // the transaction holds the payer and the payee: its id only; personal data stays out of the log
+            // (PHEE-515)
+            logger.debug("Txn: row {} (request {})", transaction.getId(), transaction.getRequestId());
         });
 
         exchange.setProperty(RESULT_TRANSACTION_LIST, resultTransactionList);
@@ -273,10 +270,16 @@ public class ProcessorStartRouteService {
         variables.put(REGISTERING_INSTITUTE_ID, exchange.getProperty(REGISTERING_INSTITUTE_ID));
         variables.put(IS_FILE_VALID, true);
         variables.put(PAYEE_DFSP_ID, payeeDfspId);
+        // the batch's exact total, so the authorization step has an amount when no party lookup ran (PHEE-531)
+        Object totalAmount = exchange.getProperty(TOTAL_AMOUNT);
+        if (totalAmount != null) {
+            variables.put(TOTAL_AMOUNT, new BigDecimal(totalAmount.toString()).toPlainString());
+        }
         processorStartRoute.setConfigProperties(variables);
 
-        logger.info("Zeebe variables published: {}", variables);
-        logger.info("Variables published to zeebe: {}", variables);
+        // names only: the values include payer and payee identifiers (PHEE-515), and the callback URL may carry
+        // a token
+        logger.info("Zeebe variables published: {}", variables.keySet());
 
         JSONObject response = new JSONObject();
         // Check if GovStack mode (registeringInstituteId is set) to select appropriate workflow
@@ -309,5 +312,30 @@ public class ProcessorStartRouteService {
         }
 
         exchange.getIn().setBody(response.toString());
+    }
+
+    /** From {@link ApplicationProperties} (PHEE-547: this was an {@code @Value} field). */
+    @Autowired
+    void useApplicationProperties(ApplicationProperties app) {
+        this.bucketName = app.bucketName();
+    }
+
+    /**
+     * From {@link CsvProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void useCsvPropertiesForProcessorStartRouteService(CsvProperties csv) {
+        this.csvSize = csv.size();
+    }
+
+    /**
+     * From {@link PollingApiProperties} (PHEE-547: these were {@code @Value} fields). Named after the class, so a
+     * subclass's can't override it.
+     */
+    @Autowired
+    void usePollingApiPropertiesForProcessorStartRouteService(PollingApiProperties pollingApi) {
+        this.pollApiPath = pollingApi.path();
+        this.pollApiTimer = pollingApi.timer();
     }
 }
