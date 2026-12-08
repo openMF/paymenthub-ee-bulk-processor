@@ -152,6 +152,9 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                     // same regex would yield "1", "2", ... as the payee DFSP id.
                     boolean splitByPartyLookup = isPartyLookupEnabled && !Boolean.TRUE.equals(variables.get(PARTY_LOOKUP_FAILED))
                             && Boolean.TRUE.equals(variables.get("batchAccountLookup"));
+                    // the variables are the job's, kept from sub-batch to sub-batch: a name that doesn't give the payee
+                    // bank mustn't leave the previous sub-batch's, which handed the rows to the wrong bank (PHEE-486)
+                    variables.remove(PAYEE_DFSP_ID);
                     if (splitByPartyLookup) {
                         String filename = exchange.getProperty(SERVER_FILE_NAME).toString();
                         String regex = ".*_sub-batch-([\\w-]+)\\.csv"; // payee DFSP Id for sub batch are extracted from
@@ -163,6 +166,8 @@ public class InitSubBatchRoute extends BaseRouteBuilder {
                             String payeeDfspId = matcher.group(1);
                             logger.info("Payee DFSP Id {}", payeeDfspId);
                             variables.put(PAYEE_DFSP_ID, payeeDfspId);
+                        } else {
+                            logger.warn("Sub-batch file {} doesn't name its payee bank", filename);
                         }
                     }
                     String payeeBank = splitByPartyLookup ? (String) variables.get(PAYEE_DFSP_ID) : null;
