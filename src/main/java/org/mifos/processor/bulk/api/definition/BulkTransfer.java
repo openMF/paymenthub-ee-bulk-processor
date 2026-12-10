@@ -17,7 +17,10 @@ import org.springframework.web.multipart.MultipartFile;
 public interface BulkTransfer {
 
     /**
-     * Starts a batch from the uploaded CSV ({@code data}).
+     * Starts a batch from the uploaded CSV ({@code data}, whose own file name must end in {@code .csv}). Answers 202
+     * with the batch's polling path, 400 for a missing or unknown tenant, no file or a file the checks refuse, 412 when
+     * the tenant's workflow isn't deployed and 500 when the batch couldn't be started. The {@code Type} and
+     * {@code filename} headers are not read: the upload is always a CSV.
      *
      * @param requestId
      *            the request's ID; {@code X-CorrelationID}, when sent, takes its place
