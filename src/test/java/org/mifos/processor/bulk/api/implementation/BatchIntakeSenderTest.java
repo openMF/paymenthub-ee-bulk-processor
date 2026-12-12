@@ -16,7 +16,7 @@ import org.mifos.processor.bulk.schema.CamelApiResponse;
 import org.mifos.processor.bulk.utility.Headers;
 
 /**
- * #180 review: a step that failed after the file checks had set 200 left that 200 for a batch that never started. The
+ * PHEE-552 review: a step that failed after the file checks had set 200 left that 200 for a batch that never started. The
  * intake now answers 500 for any failure, and still turns a Zeebe ClientStatusException into the 412 path.
  */
 class BatchIntakeSenderTest {

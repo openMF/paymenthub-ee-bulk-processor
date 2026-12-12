@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 /**
  * Starts a batch from a file already saved locally: the file, size, structure and row checks, then the batch itself
  * ({@code direct:post-batch-transactions}). Both upload endpoints go through it, so a file is checked the same way
- * whichever one it came in by (#180).
+ * whichever one it came in by (PHEE-552).
  */
 @Slf4j
 @Component

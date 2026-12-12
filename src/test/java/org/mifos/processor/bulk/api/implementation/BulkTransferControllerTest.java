@@ -19,7 +19,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 
 /**
- * #180: the deprecated {@code POST /bulk/transfer/{requestId}/{fileName}} answered 202 and never started a batch. It
+ * PHEE-552: the deprecated {@code POST /bulk/transfer/{requestId}/{fileName}} answered 202 and never started a batch. It
  * now hands the saved file to the same intake as {@code POST /batchtransactions} and answers with its outcome.
  */
 @SuppressWarnings("deprecation")

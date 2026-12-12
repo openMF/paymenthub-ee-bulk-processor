@@ -20,9 +20,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 /**
  * The deprecated CSV upload ({@link BulkTransfer}). It went to its own route, which read the saved file under a name it
- * made up and failed after the caller had been answered 202, so no batch ever started (#180). It now goes through the
- * same intake as {@code POST /batchtransactions}: a file the checks refuse gets their 400, a good one starts a batch
- * and gets its 202 and polling path.
+ * made up and failed after the caller had been answered 202, so no batch ever started (PHEE-552). It now goes through
+ * the same intake as {@code POST /batchtransactions}: a file the checks refuse gets their 400, a good one starts a
+ * batch and gets its 202 and polling path.
  */
 @RestController
 public class BulkTransferController implements BulkTransfer {

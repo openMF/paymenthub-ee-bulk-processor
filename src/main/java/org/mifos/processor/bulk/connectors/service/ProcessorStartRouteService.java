@@ -129,7 +129,7 @@ public class ProcessorStartRouteService {
 
     /**
      * Exchange property set when {@link #startBatchProcessCsv} couldn't start the workflow: the caller keeps its 500
-     * and is not sent a polling path for a batch that doesn't exist (#180 review).
+     * and is not sent a polling path for a batch that doesn't exist (PHEE-552 review).
      */
     public static final String WORKFLOW_NOT_STARTED = "workflowNotStarted";
 
